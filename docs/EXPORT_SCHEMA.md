@@ -87,3 +87,8 @@ Extra team fields: `core`, `tower1`, `tower2`, `mercs`, `supplies` (Gobtank/Ceru
 `placement` is 0 for the winner and 1 for the loser.
 
 Extra player fields: `ceruleum`, `mechTimeSec` (mech → seconds piloted).
+
+`nearbyNpc`: damage on towers, cores and other non-player targets that your game was sent (so mostly near you), one row per
+target / source / minute: `{id, name, maxHp, structure, source: foot|mech|npc, you, minute, damage, hits}`. `structure`
+(e.g. "Ravens Tower 1") is filled in when the target's HP % matched that structure's integrity. Combat log rows have
+`mech: true` for hits you made while piloting a mech.

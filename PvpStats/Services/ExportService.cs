@@ -300,8 +300,56 @@ internal class ExportService {
             dto.MercClaims = tl.MercClaims?.Select(e => new RwClaimDto { T = Rel(e.Timestamp), Team = Team(e.Team) }).ToList();
             dto.MidClaims = tl.MidClaims?.Select(e => new RwClaimDto { T = Rel(e.Timestamp), Team = Team(e.Team), Kind = MatchHelper.GetSuppliesName(e.Kind) }).ToList();
             AttachCombat(dto, tl.GetCombatLog(), tl.SelfShield, Rel, lookup, includeRawCombat);
+            if(tl.NearbyNpcDamage is { Count: > 0 } npcDmg) {
+                List<NpcDamageBucket> buckets;
+                lock(npcDmg) { buckets = npcDmg.ToList(); }
+                var hpList = tl.NearbyNpcHp ?? [];
+                List<NpcHpSample> hp;
+                lock(hpList) { hp = hpList.ToList(); }
+                var structureOf = MatchStructures(hp, tl.StructureHealths);
+                dto.NearbyNpc = buckets.Select(b => new NpcHitDto {
+                    Id = b.TargetId, Name = b.TargetName, MaxHp = b.TargetMaxHp, Structure = structureOf.GetValueOrDefault(b.TargetId),
+                    Source = b.Source switch { NpcDamageSource.PlayerInMech or NpcDamageSource.YouInMech => "mech", NpcDamageSource.Npc => "npc", _ => "foot" },
+                    You = b.Source is NpcDamageSource.YouOnFoot or NpcDamageSource.YouInMech ? true : null,
+                    Minute = b.Minute, Damage = b.Damage, Hits = b.Hits,
+                }).ToList();
+            }
         }
         return dto;
+    }
+
+    /// <summary>
+    /// Which tower/core each target was: the game reports each structure's integrity %, and the targets' HP % came with
+    /// the hits. A target whose HP % follows a structure's integrity is that structure.
+    /// </summary>
+    private static Dictionary<uint, string> MatchStructures(List<NpcHpSample> hp,
+        Dictionary<RivalWingsTeamName, Dictionary<RivalWingsStructure, List<Types.Event.RivalWings.StructureHealthEvent>>>? structures) {
+        var result = new Dictionary<uint, string>();
+        if(structures == null || hp.Count == 0) return result;
+        var series = structures.SelectMany(t => t.Value.Select(s => (Label: $"{MatchHelper.GetTeamName(t.Key)} {(s.Key == RivalWingsStructure.Core ? "Core" : s.Key == RivalWingsStructure.Tower1 ? "Tower 1" : "Tower 2")}",
+            Points: s.Value.OrderBy(e => e.Timestamp).ToList()))).Where(x => x.Points.Count > 0).ToList();
+        static int At(List<Types.Event.RivalWings.StructureHealthEvent> pts, DateTime t) {
+            int v = 100;
+            foreach(var p in pts) { if(p.Timestamp <= t.AddSeconds(1.5)) v = p.Health; else break; }
+            return v;
+        }
+        var used = new HashSet<string>();
+        var candidates = new List<(uint Id, string Label, double Score)>();
+        foreach(var g in hp.GroupBy(x => x.TargetId)) {
+            var samples = g.Where(x => x.Percent < 100).ToList();
+            if(samples.Count < 2) continue;
+            foreach(var (label, pts) in series) {
+                int ok = samples.Count(x => Math.Abs(At(pts, x.Timestamp) - x.Percent) <= 1);
+                double score = (double)ok / samples.Count;
+                if(ok >= 2 && score >= .6) candidates.Add((g.Key, label, score * Math.Min(1, samples.Count / 5.0)));
+            }
+        }
+        foreach(var c in candidates.OrderByDescending(c => c.Score)) {
+            if(result.ContainsKey(c.Id) || used.Contains(c.Label)) continue;
+            result[c.Id] = c.Label;
+            used.Add(c.Label);
+        }
+        return result;
     }
 
     /// <summary>Moves the raw combat log into <see cref="MatchDto.CombatGz"/> (gzip + base64) to keep HTML reports small.</summary>
@@ -517,6 +565,7 @@ internal class ExportService {
                     StatusApplied = e.StatusesApplied == 0 ? null : e.StatusesApplied,
                     StatusResisted = e.StatusesResisted == 0 ? null : e.StatusesResisted,
                     Kb = e.KillingBlow ? true : null,
+                    Mech = e.InMech ? true : null,
                     Seq = e.GlobalSequence == 0 ? null : e.GlobalSequence,
                     Statuses = e.AppliedStatusIds is { Count: > 0 } ids ? new List<uint>(ids) : null,
                     Lifesteal = e.Lifesteal ? true : null,
@@ -840,6 +889,23 @@ internal class ExportService {
         public List<RwClaimDto>? MercClaims { get; set; }
         /// <summary>mid supplies claims</summary>
         public List<RwClaimDto>? MidClaims { get; set; }
+        /// <summary>damage to towers, cores and other non-players that your client saw, per target / source / minute</summary>
+        public List<NpcHitDto>? NearbyNpc { get; set; }
+    }
+
+    internal class NpcHitDto {
+        /// <summary>the game's id for this target during the match</summary>
+        public uint Id { get; set; }
+        public string Name { get; set; } = "";
+        public uint MaxHp { get; set; }
+        /// <summary>e.g. "Ravens Tower 1" when the target was matched to a structure by its HP</summary>
+        public string? Structure { get; set; }
+        /// <summary>foot, mech or npc</summary>
+        public string Source { get; set; } = "";
+        public bool? You { get; set; }
+        public int Minute { get; set; }
+        public long Damage { get; set; }
+        public int Hits { get; set; }
     }
 
     internal class RwAllianceDto {
@@ -995,6 +1061,8 @@ internal class ExportService {
         public List<uint>? Statuses { get; set; }
         /// <summary>For DoT/HoT ticks: time of the cast this tick was attributed to.</summary>
         public double? CastT { get; set; }
+        /// <summary>Rival Wings: you were piloting a mech</summary>
+        public bool? Mech { get; set; }
         public float? X { get; set; }
         public float? Z { get; set; }
     }

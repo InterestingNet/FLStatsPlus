@@ -662,6 +662,7 @@ function viewCombat(v,ms){
      <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your heals on yourself, by source</div><div id="cHLsrc"></div></div></div></section>
    <section class="panel"><header><h2>Shields & Reflects — all logged matches</h2></header><div class="body"><div class="tiles" id="cSR"></div>
      <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Shield sources</div><div id="cSRsrc"></div></div><div><div class="dim" style="margin-bottom:4px">Reflects by status</div><div id="cSRref"></div></div></div></div></section>
+   ${RW&&withLog.some(m=>m.nearbyNpc)?`<section class="panel"><header><h2>Structure Damage — all logged matches</h2><span class="dim">towers and cores · only hits your game was sent, i.e. near you</span></header><div class="body"><div class="tiles" id="cSD"></div><div style="margin-top:12px" id="cSDtbl"></div></div></section>`:''}
    <section class="panel"><header><h2>Role Actions — all logged matches</h2><span class="dim" id="cRAnote"></span></header><div class="body" id="cRA"><div class="empty">Reading combat logs…</div></div></section>
    <section class="panel"><header><h2>Best Casts — all logged matches</h2><span class="dim">your biggest single uses of a skill (all players hit, added together) · click to open the match</span></header><div class="body" id="cBest"></div></section>
    <div class="grid2">
@@ -695,6 +696,15 @@ function viewCombat(v,ms){
     if(!Object.keys(src).length)$('#cSRsrc').innerHTML='<div class="empty">No shield data yet. Matches played on this update or later record it.</div>';
     if(!rf.length)$('#cSRref').innerHTML='<div class="empty">No reflected damage recorded.</div>';}
   const best=withLog.flatMap(m=>(m.combatSummary.topCasts||[]).map(c=>{const total=c.total??c.damage+(c.tickDamage||0);return{...c,total,m,map:m.mapName,when:m._t,avg:total/Math.max(1,c.targets)}}));
+  if($('#cSD')){const rows=withLog.flatMap(m=>structTargets(m).filter(x=>x.isStruct).map(x=>({...x,kind:/core/i.test(x.structure||x.name)?'Core':'Tower'})));
+    const S=k=>sum(rows,x=>x[k]);
+    $('#cSD').innerHTML=[["Your damage to structures",kfmt(S('you')),`${kfmt(S('youFoot'))} on foot · ${kfmt(S('youMech'))} in mechs`],["Seen near you",kfmt(S('seen'))],
+      ["By players on foot",pct(safeDiv(S('foot'),S('seen')))],["By players in mechs",pct(safeDiv(S('mech'),S('seen')))],["By minions & NPCs",pct(safeDiv(S('npc'),S('seen')))]]
+      .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`).join('');
+    const by={};rows.forEach(x=>{const o=(by[x.kind]??={kind:x.kind,seen:0,foot:0,mech:0,npc:0,youFoot:0,youMech:0});for(const k of ['seen','foot','mech','npc','youFoot','youMech'])o[k]+=x[k]});
+    const sh=k=>(v,r)=>v?`${kfmt(v)} <span class="dim">${pct(safeDiv(v,r.seen),0)}</span>`:'';
+    table($('#cSDtbl'),Object.values(by),[{k:'kind',label:'Structure',l:1},{k:'seen',label:'Seen Near You',def:1,fmt:kfmt},{k:'foot',label:'Players on Foot',fmt:sh('foot')},
+      {k:'mech',label:'Players in Mechs',fmt:sh('mech')},{k:'npc',label:'Minions & NPCs',fmt:sh('npc')},{k:'youFoot',label:'You on Foot',fmt:kfmt},{k:'youMech',label:'You in Mechs',fmt:kfmt}],{noscroll:1});}
   (async()=>{const list=withLog.filter(m=>m.combat||m.combatGz);let done=0;
     for(const m of list){if(!m.combat){await ensureCombat(m);done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
@@ -805,6 +815,8 @@ function viewMatch(v){
      <div id="castDetail"></div></div></section>`:''}
   ${RW?`<section class="panel"><header><h2>Teams</h2><span class="dim">end-of-match structures, objectives and mech time</span></header><div class="body" id="teamPts"></div></section>
    ${m.alliances?.length?`<section class="panel"><header><h2>Your Team's Alliances</h2><span class="dim">soaring stacks and ceruleum come from the game; kills and damage are added up from the scoreboard</span></header><div class="body" id="rwAlli"></div></section>`:''}
+   ${m.nearbyNpc?.length?`<section class="panel"><header><h2>Structure Damage</h2><div class="flex"><span class="dim">only hits your game was sent, i.e. near you</span><label class="dim"><input type="checkbox" id="sdAll" ${MD.sdAll?'checked':''}> show all non-player targets</label></div></header>
+     <div class="body"><div class="tiles" id="sdTiles"></div><div style="margin-top:12px" id="sdTbl"></div><div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your skills on structures</div><div id="sdSkills"></div></div></div></section>`:''}
    ${m.flags?.length?`<section class="panel"><div class="body dim">⚠ Some numbers in this match may be off (${m.flags.map(esc).join(', ')}): the game didn't report them reliably.</div></section>`:''}`
   :`<section class="panel"><header><h2>Team Points</h2></header><div class="body" id="teamPts"></div></section>`}
   <section class="panel"><header><h2>Scoreboard — ${m.players.length} players</h2>
@@ -817,7 +829,7 @@ function viewMatch(v){
   $('#mJson').onclick=e=>busy(e.target,async()=>{const[full]=await fullMatches([m]);dl(`${PFX}_${m.mapName.replace(/\W/g,'')}_${m.start.slice(0,16).replace(/\D/g,'')}.json`,JSON.stringify(full,null,1),'application/json')});
   if(m.combat)$('#mCsv').onclick=()=>dl(`${PFX}_combat_${m.start.slice(0,16).replace(/\D/g,'')}.csv`,combatCsv(m),'text/csv');
 
-  if(RW)drawRwTeams(m,order);
+  if(RW){drawRwTeams(m,order);drawStructureDamage(m)}
   // team points table
   else{const tp=order.map(t=>({t,...m.teams[t],diff:(m.teams[t]?.killPoints||0)-(m.teams[t]?.deathPointLosses||0)}));
   const occLabel=m.mapType==="Shatter"?"Ice":m.mapType==="Danshig Naadam"?"Ovoos":m.mapType==="Triumph"?"Triumphs":"Occupations";
@@ -855,6 +867,42 @@ function drawRwTeams(m,order){
       {k:'soaring',label:'Soaring Stacks',fmt:v=>fmt(v),heat:'hi'},{k:'ceruleumGenerated',label:'Ceruleum Gained',fmt:v=>fmt(v),heat:'hi'},{k:'ceruleumConsumed',label:'Ceruleum Used',fmt:v=>fmt(v)},
       {k:'kills',label:'Kills',heat:'hi'},{k:'deaths',label:'Deaths',heat:'lo'},{k:'dmg',label:'Dmg to PCs',fmt:kfmt,heat:'hi'},{k:'other',label:'Dmg to Other',fmt:kfmt,heat:'hi'},
       {k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'—'}],{noscroll:1,sort:'name',dir:1,rowClass:r=>r.you?'you':''});}
+}
+/* Rival Wings: damage on towers/cores (and other non-players) seen near you, by source. */
+const isStructName=n=>/tower|core/i.test(n||'');
+function structTargets(m){
+  const o={};
+  for(const b of m.nearbyNpc||[]){const x=(o[b.id]??={id:b.id,name:b.name,maxHp:b.maxHp,structure:b.structure,foot:0,mech:0,npc:0,youFoot:0,youMech:0,hits:0});
+    x[b.source]+=b.damage;if(b.you)x[b.source==='mech'?'youMech':'youFoot']+=b.damage;x.hits+=b.hits;if(b.structure)x.structure=b.structure}
+  return Object.values(o).map(x=>{x.seen=x.foot+x.mech+x.npc;x.you=x.youFoot+x.youMech;x.isStruct=!!x.structure||isStructName(x.name);
+    if(x.structure){const[team,...rest]=x.structure.split(' '),k=rest.join('').toLowerCase(),end=m.teams[team]?.[k];
+      if(end!=null){x.lost=(100-end)/100;x.hpLost=x.maxHp?x.maxHp*x.lost:null;x.cover=x.hpLost?Math.min(1,x.seen/x.hpLost):null}}
+    return x});
+}
+function drawStructureDamage(m){
+  if(!$('#sdTbl'))return;
+  $('#sdAll').onchange=e=>{MD.sdAll=e.target.checked;drawStructureDamage(m)};
+  const all=structTargets(m),st=all.filter(x=>x.isStruct),rows=MD.sdAll?all:st;
+  const S=k=>sum(st,x=>x[k]);
+  $('#sdTiles').innerHTML=[["Your damage to structures",kfmt(S('you')),`${kfmt(S('youFoot'))} on foot · ${kfmt(S('youMech'))} in mechs`],
+    ["Structure damage seen near you",kfmt(S('seen')),`${st.length} structure${st.length===1?'':'s'}`],["By players on foot",kfmt(S('foot')),pct(safeDiv(S('foot'),S('seen')))],
+    ["By players in mechs",kfmt(S('mech')),pct(safeDiv(S('mech'),S('seen')))],["By minions & NPCs",kfmt(S('npc')),pct(safeDiv(S('npc'),S('seen')))]]
+    .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`).join('');
+  const share=k=>(v,r)=>v?`${kfmt(v)} <span class="dim">${pct(safeDiv(v,r.seen),0)}</span>`:'';
+  table($('#sdTbl'),rows,[{k:'label',label:'Target',l:1,fmt:(v,r)=>r.structure?`<b>${esc(r.structure)}</b> <span class="dim">${esc(r.name)}</span>`:`${esc(r.name)}${r.isStruct?' <span class="dim" title="Couldn\'t tell which team\'s structure this was">(which one?)</span>':''}`},
+    {k:'lost',label:'Integrity Lost',fmt:v=>v==null?'':pct(v,0),title:'How much of this structure was destroyed over the whole match (from the game)'},
+    {k:'hpLost',label:'HP Lost',fmt:v=>v==null?'':kfmt(v),title:'Integrity lost × max HP'},
+    {k:'seen',label:'Seen Near You',def:1,fmt:v=>`<b>${kfmt(v)}</b>`,title:'Damage on it that your game was sent'},
+    {k:'cover',label:'Coverage',fmt:v=>v==null?'':pct(v,0)+bar(v,1,'var(--gold)'),title:'Seen near you ÷ HP lost: how much of what happened to it you could see'},
+    {k:'foot',label:'Players on Foot',fmt:share('foot'),title:'Includes you and pets'},{k:'mech',label:'Players in Mechs',fmt:share('mech'),title:'Includes you'},{k:'npc',label:'Minions & NPCs',fmt:share('npc')},
+    {k:'youFoot',label:'You on Foot',fmt:v=>v?kfmt(v):''},{k:'youMech',label:'You in Mechs',fmt:v=>v?kfmt(v):''},{k:'hits',label:'Hits'}].map(c=>c.k==='label'?{...c,k:'name'}:c),{noscroll:1});
+  if(!rows.length)$('#sdTbl').innerHTML='<div class="empty">No damage on structures was seen near you.</div>';
+  const names=new Set(st.map(x=>x.name)),C=m.combat||[];
+  const mine=C.filter(c=>c.dir==='out'&&c.dmg&&!c.otherPlayer&&names.has(c.other));
+  const g={};mine.forEach(c=>{const k=c.name+(c.mech?'|m':'');const x=(g[k]??={name:c.name,mech:!!c.mech,hits:0,damage:0,best:0,crits:0});x.hits++;x.damage+=c.dmg;x.best=Math.max(x.best,c.dmg);if(c.crit)x.crits++});
+  table($('#sdSkills'),Object.values(g),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>`${esc(v)}${r.mech?' <span class="pill">mech</span>':''}`},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:v=>fmt(v)},
+    {k:'best',label:'Biggest Hit',fmt:kfmt},{k:'crits',label:'Crits'}],{noscroll:1});
+  if(!mine.length)$('#sdSkills').innerHTML=`<div class="empty">${C.length?'You didn\'t hit a structure this match.':'Needs the combat log.'}</div>`;
 }
 function stripPriv(m){const o={};for(const k in m)if(!k.startsWith('_'))o[k]=m[k];return o}
 /* Downloads always contain the whole thing: unpack compressed logs and write them out as plain JSON. */

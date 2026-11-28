@@ -93,6 +93,30 @@ def convert(m, rnd):
     m["alliances"] = [dict(team=my_rw, alliance=a, soaring=rnd.randint(0, 20), ceruleumGenerated=rnd.randint(50, 600), ceruleumConsumed=rnd.randint(0, 500))
                       for a in range(6)]
     m["flyingHighSec"] = round(rnd.uniform(0, 180), 1) if rnd.random() < .5 else None
+    if m.get("combat") is not None:
+        # damage on structures seen near you, by source and minute
+        nearby, tid = [], 4000
+        mins = max(1, dur // 60)
+        for t in RW_TEAMS:
+            for s_, name, maxhp in (("Core", "Core", 1500000), ("Tower 1", "Tower", 600000), ("Tower 2", "Tower", 600000)):
+                tid += 1
+                label = None if (t == winner and s_ == "Tower 2") else f"{t} {s_}"
+                for mi in range(mins):
+                    for src, scale in (("foot", 1.0), ("mech", 2.2), ("npc", .5)):
+                        if rnd.random() < .35:
+                            dmg = int(rnd.uniform(5000, 40000) * scale)
+                            nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, minute=mi, damage=dmg, hits=rnd.randint(2, 30)))
+                            if t != my_rw and src != "npc" and rnd.random() < .3:
+                                nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, you=True, minute=mi,
+                                                   damage=int(dmg * .3), hits=rnd.randint(1, 6)))
+                                m["combat"].append(dict(t=round(mi * 60 + rnd.uniform(0, 59), 1), dir="out", kind="action", id=29999,
+                                                        name="Double Rocket Punch" if src == "mech" else "Blast Charge", other=name, otherPlayer=False,
+                                                        dmg=int(dmg * .3), mech=True if src == "mech" else None))
+        for mi in range(mins):
+            if rnd.random() < .5:
+                nearby.append(dict(id=9000 + mi, name="Goblin Mercenary", maxHp=80000, source="foot", minute=mi, damage=rnd.randint(5000, 60000), hits=rnd.randint(3, 20)))
+        m["nearbyNpc"] = nearby
+        m["combat"].sort(key=lambda c: c["t"])
     team_of = {f'{p["name"]} {p["world"]}': p["team"] for p in m["players"]}
     for c in m.get("combat") or []:
         if c.get("otherTeam"):
