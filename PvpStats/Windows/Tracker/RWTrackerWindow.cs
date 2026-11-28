@@ -6,7 +6,9 @@ using PvpStats.Windows.Filter;
 using PvpStats.Windows.List;
 using PvpStats.Windows.Records;
 using PvpStats.Windows.Summary;
+using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 
 namespace PvpStats.Windows.Tracker;
 internal class RWTrackerWindow : TrackerWindow<RivalWingsMatch> {
@@ -57,8 +59,42 @@ internal class RWTrackerWindow : TrackerWindow<RivalWingsMatch> {
         JobStatFilters.Add(_jobs.StatSourceFilter);
     }
 
+    private void DrawExportBar() {
+        var filtered = _matches.DataModel;
+        ImGui.TextDisabled($"Export {filtered.Count} filtered match(es):");
+        ImGui.SameLine();
+        if(ImGui.SmallButton("HTML report##rwExportHtml")) {
+            var list = filtered.ToList();
+            Task.Run(async () => Report(await Plugin.Exporter.ExportRivalWingsHistoryHtml(list), true));
+        }
+        ImGui.SameLine();
+        if(ImGui.SmallButton("JSON##rwExportJson")) {
+            var list = filtered.ToList();
+            Task.Run(async () => Report(await Plugin.Exporter.ExportRivalWingsJson(list), false));
+        }
+        ImGui.SameLine();
+        if(ImGui.SmallButton("CSV##rwExportCsv")) {
+            var list = filtered.ToList();
+            Task.Run(async () => Report(await Plugin.Exporter.ExportRivalWingsCsv(list), false));
+        }
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Open folder##rwExportFolder")) {
+            Plugin.Exporter.OpenExportFolder();
+        }
+    }
+
+    private void Report(string? path, bool open) {
+        if(path == null) {
+            Plugin.ChatGui.PrintError("[FLStats Plus] Nothing to export.");
+            return;
+        }
+        Plugin.ChatGui.Print($"[FLStats Plus] Exported to {path}");
+        if(open) Plugin.Exporter.OpenFile(path);
+    }
+
     public override void DrawInternal() {
         DrawFilters();
+        DrawExportBar();
 
         using(var tabBar = ImRaii.TabBar("TabBar", ImGuiTabBarFlags.None)) {
             if(tabBar) {

@@ -702,7 +702,22 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.Save();
             });
         }
+        bool enableCombatLogRW = _plugin.Configuration.EnableCombatLogRW ?? true;
+        if(ImGui.Checkbox("Rival Wings Personal Combat Log (requires timeline tracking)", ref enableCombatLogRW)) {
+            _plugin.Configuration.EnableCombatLogRW = enableCombatLogRW;
+            _plugin.DataQueue.QueueDataOperation(() => {
+                _plugin.Configuration.Save();
+            });
+        }
+        bool autoExportRW = _plugin.Configuration.AutoExportRWMatchHtml ?? false;
+        if(ImGui.Checkbox("Auto-export Rival Wings match report (HTML) after each match", ref autoExportRW)) {
+            _plugin.Configuration.AutoExportRWMatchHtml = autoExportRW;
+            _plugin.DataQueue.QueueDataOperation(() => {
+                _plugin.Configuration.Save();
+            });
+        }
         DrawExportFolder();
+        ImGui.TextDisabled("Frontline files start with FL_ and Rival Wings files with RW_, so they never mix.");
         bool enableTimelineFL = _plugin.Configuration.EnableTimelineFL ?? true;
         if(ImGui.Checkbox("Frontline Timeline Tracking", ref enableTimelineFL)) {
             _plugin.Configuration.EnableTimelineFL = enableTimelineFL;

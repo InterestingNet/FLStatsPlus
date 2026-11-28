@@ -93,6 +93,9 @@ internal class ExportService {
     internal List<FrontlineMatch> AllFrontlineMatches() =>
         _plugin.FLCache.Matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
 
+    internal List<RivalWingsMatch> AllRivalWingsMatches() =>
+        _plugin.RWCache.Matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
+
     private static bool IsExportable(FrontlineMatch m) => m.IsCompleted && !m.IsDeleted && !m.IsQuarantined;
 
     // ───────────────────────────── public export entry points ─────────────────────────────
@@ -127,6 +130,178 @@ internal class ExportService {
             };
             return WriteHtml(report, $"FL_history_{Stamp(DateTime.UtcNow)}_{list.Count}matches.html");
         });
+    }
+
+    // ───────────────────────────── Rival Wings ─────────────────────────────
+
+    private static bool IsExportable(RivalWingsMatch m) => m.IsCompleted && !m.IsDeleted && !m.IsQuarantined;
+
+    private static string RwName(RivalWingsMatch m, string ext) =>
+        $"RW_{Stamp(m.DutyStartTime)}_{Safe(MatchHelper.GetArenaName(m.Arena))}.{ext}";
+
+    internal async Task<string?> ExportLastRivalWingsMatchHtml() {
+        var last = _plugin.RWCache.Matches.Where(IsExportable).OrderByDescending(x => x.DutyStartTime).FirstOrDefault();
+        return last == null ? null : await ExportRivalWingsMatchHtml(last);
+    }
+
+    internal Task<string?> ExportRivalWingsMatchHtml(RivalWingsMatch match, RivalWingsMatchTimeline? timeline = null) {
+        return Task.Run<string?>(() => {
+            timeline ??= _plugin.RWCache.GetTimeline(match);
+            var report = new ReportDto { Mode = "match", Game = "rw", Matches = [BuildMatch(match, timeline, includeRawCombat: true)] };
+            return WriteHtml(report, RwName(match, "html"));
+        });
+    }
+
+    internal Task<string?> ExportRivalWingsHistoryHtml(IEnumerable<RivalWingsMatch> matches) {
+        return Task.Run<string?>(() => {
+            var list = matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
+            if(list.Count == 0) return null;
+            var report = new ReportDto {
+                Mode = "history", Game = "rw",
+                Matches = list.Select(m => PackCombat(BuildMatch(m, _plugin.RWCache.GetTimeline(m), true))).ToList(),
+            };
+            return WriteHtml(report, $"RW_history_{Stamp(DateTime.UtcNow)}_{list.Count}matches.html");
+        });
+    }
+
+    internal Task<string?> ExportRivalWingsJson(IEnumerable<RivalWingsMatch> matches) {
+        return Task.Run<string?>(() => {
+            var list = matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
+            if(list.Count == 0) return null;
+            var report = new ReportDto {
+                Mode = list.Count == 1 ? "match" : "history", Game = "rw",
+                Matches = list.Select(m => BuildMatch(m, _plugin.RWCache.GetTimeline(m), true)).ToList(),
+            };
+            var path = Path.Combine(ExportDirectory, list.Count == 1 ? RwName(list[0], "json") : $"RW_history_{Stamp(DateTime.UtcNow)}_{list.Count}matches.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(report, new JsonSerializerOptions(JsonOptions) { WriteIndented = true }), Encoding.UTF8);
+            return path;
+        });
+    }
+
+    internal Task<string?> ExportRivalWingsCsv(IEnumerable<RivalWingsMatch> matches) {
+        return Task.Run<string?>(() => {
+            var list = matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
+            if(list.Count == 0) return null;
+            var stamp = Stamp(DateTime.UtcNow);
+            var sb = new StringBuilder();
+            sb.AppendLine(Csv("match_id", "start_utc", "map", "duration_s", "team", "won", "player", "world", "job", "alliance", "is_you",
+                "kills", "deaths", "assists", "damage_dealt", "damage_to_pcs", "damage_to_other", "damage_taken", "hp_restored", "ceruleum",
+                "chaser_s", "oppressor_s", "justice_s"));
+            var combat = new StringBuilder();
+            combat.AppendLine(Csv("match_id", "start_utc", "map", "t_s", "direction", "kind", "skill", "other", "other_job", "other_team", "damage", "shield", "heal",
+                "mp_drain", "crit", "direct_hit", "blocked", "parried", "missed", "invulnerable", "killing_blow", "pet"));
+            foreach(var m in list) {
+                var dto = BuildMatch(m, _plugin.RWCache.GetTimeline(m), true);
+                foreach(var p in dto.Players) {
+                    var mt = p.MechTimeSec;
+                    sb.AppendLine(Csv(dto.Id, dto.Start, dto.MapName, dto.DurationSec, p.Team, dto.Winner == p.Team, p.Name, p.World, p.Job, p.Alliance, p.IsYou,
+                        p.Kills, p.Deaths, p.Assists, p.DamageDealt, p.DamageToPCs, p.DamageToOther, p.DamageTaken, p.HpRestored, p.Ceruleum,
+                        mt?.GetValueOrDefault("Chaser"), mt?.GetValueOrDefault("Oppressor"), mt?.GetValueOrDefault("Justice")));
+                }
+                foreach(var c in dto.Combat ?? []) {
+                    combat.AppendLine(Csv(dto.Id, dto.Start, dto.MapName, c.T, c.Dir, c.Kind, c.Name, c.Other, c.OtherJob, c.OtherTeam, c.Dmg, c.Shield, c.Heal,
+                        c.MpDrain, c.Crit, c.Dh, c.Blocked, c.Parried, c.Miss, c.Invuln, c.Kb, c.Pet));
+                }
+            }
+            var path = Path.Combine(ExportDirectory, $"RW_scoreboards_{stamp}_{list.Count}matches.csv");
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+            File.WriteAllText(Path.Combine(ExportDirectory, $"RW_combatlog_{stamp}_{list.Count}matches.csv"), combat.ToString(), new UTF8Encoding(true));
+            return path;
+        });
+    }
+
+    private MatchDto BuildMatch(RivalWingsMatch m, RivalWingsMatchTimeline? tl, bool includeRawCombat) {
+        var t0 = m.MatchStartTime ?? m.DutyStartTime;
+        double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 1);
+        string Team(RivalWingsTeamName t) => MatchHelper.GetTeamName(t);
+
+        var dto = new MatchDto {
+            Id = m.Id.ToString(),
+            DutyStart = m.DutyStartTime,
+            Start = t0,
+            DurationSec = (int)(m.MatchDuration?.TotalSeconds ?? 0),
+            Map = m.Arena?.ToString(),
+            MapName = MatchHelper.GetArenaName(m.Arena),
+            MapType = "Rival Wings",
+            DataCenter = m.DataCenter,
+            GameVersion = m.GameVersion,
+            PluginVersion = m.PluginVersion,
+            LocalPlayer = m.LocalPlayer?.FullName,
+            Favorite = m.IsBookmarked,
+            Tags = m.Tags,
+            Winner = m.MatchWinner is RivalWingsTeamName w && w != RivalWingsTeamName.Unknown ? Team(w) : null,
+            FlyingHighSec = m.FlyingHighTime?.TotalSeconds,
+            Flags = m.Flags == RWValidationFlag.None ? null
+                : Enum.GetValues<RWValidationFlag>().Where(f => f != RWValidationFlag.None && m.Flags.HasFlag(f)).Select(f => f.ToString()).ToList(),
+        };
+        foreach(var team in new[] { RivalWingsTeamName.Falcons, RivalWingsTeamName.Ravens }) {
+            var td = new TeamDto {
+                Placement = m.MatchWinner is null or RivalWingsTeamName.Unknown ? null : (m.MatchWinner == team ? 0 : 1),
+            };
+            if(m.StructureHealth != null && m.StructureHealth.TryGetValue(team, out var sh)) {
+                td.Core = sh.GetValueOrDefault(RivalWingsStructure.Core);
+                td.Tower1 = sh.GetValueOrDefault(RivalWingsStructure.Tower1);
+                td.Tower2 = sh.GetValueOrDefault(RivalWingsStructure.Tower2);
+            }
+            if(m.Mercs != null && m.Mercs.TryGetValue(team, out var mercs)) td.Mercs = mercs;
+            if(m.Supplies != null && m.Supplies.TryGetValue(team, out var sup)) td.Supplies = sup.ToDictionary(x => x.Key.ToString(), x => x.Value);
+            if(m.TeamMechTime != null && m.TeamMechTime.TryGetValue(team, out var mt)) td.MechTimeSec = mt.ToDictionary(x => x.Key.ToString(), x => Math.Round(x.Value, 1));
+            dto.Teams[Team(team)] = td;
+        }
+
+        var lookup = new Dictionary<string, PlayerDto>();
+        foreach(var p in m.Players ?? []) {
+            RivalWingsScoreboard? sb = null;
+            m.PlayerScoreboards?.TryGetValue(p.Name, out sb);
+            Dictionary<RivalWingsMech, double>? pmt = null;
+            m.PlayerMechTime?.TryGetValue(p.Name, out pmt);
+            var pd = new PlayerDto {
+                Name = p.Name.Name,
+                World = p.Name.HomeWorld,
+                Dc = WorldDc(p.Name.HomeWorld).Dc,
+                Region = WorldDc(p.Name.HomeWorld).Region,
+                Job = p.Job?.ToString() ?? JobAbbr(p.ClassJobId),
+                Role = p.Job != null ? PlayerJobHelper.GetSubRoleFromJob(p.Job)?.ToString() : null,
+                Team = Team(p.Team),
+                Alliance = p.Alliance,
+                IsYou = m.LocalPlayer != null && m.LocalPlayer.Equals(p.Name),
+                Kills = sb?.Kills ?? 0,
+                Deaths = sb?.Deaths ?? 0,
+                Assists = sb?.Assists ?? 0,
+                DamageDealt = sb?.DamageDealt ?? 0,
+                DamageToPCs = sb?.DamageToPCs ?? 0,
+                DamageToOther = sb?.DamageToOther ?? 0,
+                DamageTaken = sb?.DamageTaken ?? 0,
+                HpRestored = sb?.HPRestored ?? 0,
+                Special = sb?.Special1 ?? 0,
+                Ceruleum = sb?.Ceruleum,
+                MechTimeSec = pmt?.ToDictionary(x => x.Key.ToString(), x => Math.Round(x.Value, 1)),
+            };
+            dto.Players.Add(pd);
+            lookup[p.Name.FullName] = pd;
+        }
+        // only your own team's six alliances are visible in game
+        if(m.AllianceStats != null && m.LocalPlayerTeam is RivalWingsTeamName myTeam) {
+            dto.Alliances = m.AllianceStats.OrderBy(x => x.Key).Select(x => new RwAllianceDto {
+                Team = Team(myTeam), Alliance = x.Key,
+                Soaring = x.Value.SoaringStacks, CeruleumGenerated = x.Value.CeruleumGenerated, CeruleumConsumed = x.Value.CeruleumConsumed,
+            }).ToList();
+        }
+
+        if(tl != null) {
+            if(tl.StructureHealths != null) {
+                dto.Structures = tl.StructureHealths.ToDictionary(t => Team(t.Key),
+                    t => t.Value.ToDictionary(s => s.Key.ToString(), s => s.Value.Select(e => new[] { Rel(e.Timestamp), (double)e.Health }).ToList()));
+            }
+            if(tl.MechCounts != null) {
+                dto.MechCounts = tl.MechCounts.ToDictionary(t => Team(t.Key),
+                    t => t.Value.ToDictionary(s => s.Key.ToString(), s => s.Value.Select(e => new[] { Rel(e.Timestamp), (double)e.Count }).ToList()));
+            }
+            dto.MercClaims = tl.MercClaims?.Select(e => new RwClaimDto { T = Rel(e.Timestamp), Team = Team(e.Team) }).ToList();
+            dto.MidClaims = tl.MidClaims?.Select(e => new RwClaimDto { T = Rel(e.Timestamp), Team = Team(e.Team), Kind = MatchHelper.GetSuppliesName(e.Kind) }).ToList();
+            AttachCombat(dto, tl.GetCombatLog(), tl.SelfShield, Rel, lookup, includeRawCombat);
+        }
+        return dto;
     }
 
     /// <summary>Moves the raw combat log into <see cref="MatchDto.CombatGz"/> (gzip + base64) to keep HTML reports small.</summary>
@@ -192,6 +367,12 @@ internal class ExportService {
 
     /// <summary>Used by IPC: any match type as JSON. Frontline matches use the export schema.</summary>
     internal string SerializeMatch(PvpMatch match) {
+        if(match is RivalWingsMatch rw) {
+            return JsonSerializer.Serialize(new ReportDto {
+                Mode = "match", Game = "rw",
+                Matches = [BuildMatch(rw, _plugin.RWCache.GetTimeline(rw), true)],
+            }, JsonOptions);
+        }
         if(match is FrontlineMatch fl) {
             return JsonSerializer.Serialize(new ReportDto {
                 Mode = "match",
@@ -293,64 +474,70 @@ internal class ExportService {
             if(tl.SelfBattleHigh != null) {
                 dto.BattleHigh = tl.SelfBattleHigh.Select(e => new[] { Rel(e.Timestamp), e.Count }).ToList();
             }
-            var combatLog = tl.GetCombatLog();
-            if(combatLog != null) {
-                List<CombatLogEntry> log;
-                lock(combatLog) { log = combatLog.ToList(); }
-                var rows = log.Select(e => {
-                    lookup.TryGetValue(e.Other, out var other);
-                    return new CombatDto {
-                        T = Rel(e.Timestamp),
-                        Dir = e.Direction switch { CombatDirection.Dealt => "out", CombatDirection.Taken => "in", _ => "self" },
-                        Kind = e.Kind.ToString().ToLowerInvariant(),
-                        Id = e.ActionId,
-                        Name = e.ActionName,
-                        Icon = e.Icon == 0 ? null : e.Icon,
-                        Pet = e.FromPet ? true : null,
-                        Other = e.Other,
-                        OtherPlayer = e.OtherIsPlayer,
-                        OtherJob = other?.Job ?? JobAbbr(e.OtherClassJobId),
-                        OtherTeam = other?.Team,
-                        OtherHp = e.OtherHpBefore,
-                        OtherMaxHp = e.OtherMaxHp,
-                        // total damage = HP damage + damage soaked by shields (matches the game's scoreboard)
-                        Dmg = e.Damage + (e.ShieldAbsorbed ?? 0) == 0 ? null : e.Damage + (e.ShieldAbsorbed ?? 0),
-                        Shield = e.ShieldAbsorbed is > 0 ? e.ShieldAbsorbed : null,
-                        Heal = e.Heal == 0 ? null : e.Heal,
-                        MpDrain = e.MpDrain == 0 ? null : e.MpDrain,
-                        MpGain = e.MpGain == 0 ? null : e.MpGain,
-                        Crit = e.Crit ? true : null,
-                        Dh = e.DirectHit ? true : null,
-                        Blocked = e.Blocked ? true : null,
-                        Parried = e.Parried ? true : null,
-                        Miss = e.Missed ? true : null,
-                        Invuln = e.Invulnerable ? true : null,
-                        StatusApplied = e.StatusesApplied == 0 ? null : e.StatusesApplied,
-                        StatusResisted = e.StatusesResisted == 0 ? null : e.StatusesResisted,
-                        Kb = e.KillingBlow ? true : null,
-                        Seq = e.GlobalSequence == 0 ? null : e.GlobalSequence,
-                        Statuses = e.AppliedStatusIds is { Count: > 0 } ids ? new List<uint>(ids) : null,
-                        Lifesteal = e.Lifesteal ? true : null,
-                        Via = e.Via,
-                        SelfHp = e.Heal > 0 ? e.SelfHp : null,
-                        SelfMaxHp = e.Heal > 0 ? e.SelfMaxHp : null,
-                        X = e.SelfX is float x ? MathF.Round(x, 1) : null,
-                        Z = e.SelfZ is float z ? MathF.Round(z, 1) : null,
-                    };
-                }).ToList();
-                dto.Actions = rows.Where(r => r.Kind == "action" || r.Kind == "death").Select(r => r.Id).Distinct()
-                    .Select(id => (id, info: ActionMeta(id))).Where(x => x.info != null)
-                    .ToDictionary(x => x.id.ToString(), x => x.info!);
-                if(tl.SelfShield is { Count: > 0 } shield) {
-                    List<ShieldSample> samples;
-                    lock(shield) { samples = shield.ToList(); }
-                    dto.SelfShield = samples.Select(s => new[] { Rel(s.Timestamp), Math.Round(s.Percent * (double)s.MaxHp / 100), s.Percent }).ToList();
-                }
-                dto.CombatSummary = Summarize(rows, dto.SelfShield);
-                if(includeRawCombat) dto.Combat = rows;
-            }
+            AttachCombat(dto, tl.GetCombatLog(), tl.SelfShield, Rel, lookup, includeRawCombat);
         }
         return dto;
+    }
+
+
+    /// <summary>Adds your combat log (and shield samples) to a match. Shared by Frontline and Rival Wings.</summary>
+    private void AttachCombat(MatchDto dto, List<CombatLogEntry>? combatLog, List<ShieldSample>? selfShield, Func<DateTime, double> Rel,
+        Dictionary<string, PlayerDto> lookup, bool includeRawCombat) {
+        if(combatLog != null) {
+            List<CombatLogEntry> log;
+            lock(combatLog) { log = combatLog.ToList(); }
+            var rows = log.Select(e => {
+                lookup.TryGetValue(e.Other, out var other);
+                return new CombatDto {
+                    T = Rel(e.Timestamp),
+                    Dir = e.Direction switch { CombatDirection.Dealt => "out", CombatDirection.Taken => "in", _ => "self" },
+                    Kind = e.Kind.ToString().ToLowerInvariant(),
+                    Id = e.ActionId,
+                    Name = e.ActionName,
+                    Icon = e.Icon == 0 ? null : e.Icon,
+                    Pet = e.FromPet ? true : null,
+                    Other = e.Other,
+                    OtherPlayer = e.OtherIsPlayer,
+                    OtherJob = other?.Job ?? JobAbbr(e.OtherClassJobId),
+                    OtherTeam = other?.Team,
+                    OtherHp = e.OtherHpBefore,
+                    OtherMaxHp = e.OtherMaxHp,
+                    // total damage = HP damage + damage soaked by shields (matches the game's scoreboard)
+                    Dmg = e.Damage + (e.ShieldAbsorbed ?? 0) == 0 ? null : e.Damage + (e.ShieldAbsorbed ?? 0),
+                    Shield = e.ShieldAbsorbed is > 0 ? e.ShieldAbsorbed : null,
+                    Heal = e.Heal == 0 ? null : e.Heal,
+                    MpDrain = e.MpDrain == 0 ? null : e.MpDrain,
+                    MpGain = e.MpGain == 0 ? null : e.MpGain,
+                    Crit = e.Crit ? true : null,
+                    Dh = e.DirectHit ? true : null,
+                    Blocked = e.Blocked ? true : null,
+                    Parried = e.Parried ? true : null,
+                    Miss = e.Missed ? true : null,
+                    Invuln = e.Invulnerable ? true : null,
+                    StatusApplied = e.StatusesApplied == 0 ? null : e.StatusesApplied,
+                    StatusResisted = e.StatusesResisted == 0 ? null : e.StatusesResisted,
+                    Kb = e.KillingBlow ? true : null,
+                    Seq = e.GlobalSequence == 0 ? null : e.GlobalSequence,
+                    Statuses = e.AppliedStatusIds is { Count: > 0 } ids ? new List<uint>(ids) : null,
+                    Lifesteal = e.Lifesteal ? true : null,
+                    Via = e.Via,
+                    SelfHp = e.Heal > 0 ? e.SelfHp : null,
+                    SelfMaxHp = e.Heal > 0 ? e.SelfMaxHp : null,
+                    X = e.SelfX is float x ? MathF.Round(x, 1) : null,
+                    Z = e.SelfZ is float z ? MathF.Round(z, 1) : null,
+                };
+            }).ToList();
+            dto.Actions = rows.Where(r => r.Kind == "action" || r.Kind == "death").Select(r => r.Id).Distinct()
+                .Select(id => (id, info: ActionMeta(id))).Where(x => x.info != null)
+                .ToDictionary(x => x.id.ToString(), x => x.info!);
+            if(selfShield is { Count: > 0 } shield) {
+                List<ShieldSample> samples;
+                lock(shield) { samples = shield.ToList(); }
+                dto.SelfShield = samples.Select(s => new[] { Rel(s.Timestamp), Math.Round(s.Percent * (double)s.MaxHp / 100), s.Percent }).ToList();
+            }
+            dto.CombatSummary = Summarize(rows, dto.SelfShield);
+            if(includeRawCombat) dto.Combat = rows;
+        }
     }
 
     /// <summary>
@@ -597,6 +784,8 @@ internal class ExportService {
         public string Plugin { get; set; } = $"FLStats Plus {Assembly.GetExecutingAssembly().GetName().Version}";
         public DateTime Generated { get; set; } = DateTime.UtcNow;
         public string Mode { get; set; } = "history";
+        /// <summary>"fl" = Frontline, "rw" = Rival Wings</summary>
+        public string Game { get; set; } = "fl";
         public List<MatchDto> Matches { get; set; } = [];
     }
 
@@ -636,6 +825,35 @@ internal class ExportService {
         public string? CombatGz { get; set; }
         /// <summary>action id → recast / charges, for the cooldown lanes in the ability timeline</summary>
         public Dictionary<string, ActionMetaDto>? Actions { get; set; }
+
+        // ── Rival Wings only ──
+        public string? Winner { get; set; }
+        public double? FlyingHighSec { get; set; }
+        public List<string>? Flags { get; set; }
+        /// <summary>your team's alliances A-F → soaring stacks / ceruleum</summary>
+        public List<RwAllianceDto>? Alliances { get; set; }
+        /// <summary>team → structure → [[seconds, integrity %], ...]</summary>
+        public Dictionary<string, Dictionary<string, List<double[]>>>? Structures { get; set; }
+        /// <summary>team → mech → [[seconds, how many are out], ...]</summary>
+        public Dictionary<string, Dictionary<string, List<double[]>>>? MechCounts { get; set; }
+        /// <summary>[[seconds, team]] when the mercenaries were claimed</summary>
+        public List<RwClaimDto>? MercClaims { get; set; }
+        /// <summary>mid supplies claims</summary>
+        public List<RwClaimDto>? MidClaims { get; set; }
+    }
+
+    internal class RwAllianceDto {
+        public string Team { get; set; } = "";
+        public int Alliance { get; set; }
+        public int Soaring { get; set; }
+        public int CeruleumGenerated { get; set; }
+        public int CeruleumConsumed { get; set; }
+    }
+
+    internal class RwClaimDto {
+        public double T { get; set; }
+        public string Team { get; set; } = "";
+        public string? Kind { get; set; }
     }
 
     internal class ActionMetaDto {
@@ -697,6 +915,14 @@ internal class ExportService {
         public int OccupationPoints { get; set; }
         public int TargetablePoints { get; set; }
         public int DronePoints { get; set; }
+        // ── Rival Wings only ──
+        public int? Core { get; set; }
+        public int? Tower1 { get; set; }
+        public int? Tower2 { get; set; }
+        public int? Mercs { get; set; }
+        public Dictionary<string, int>? Supplies { get; set; }
+        /// <summary>mech → seconds the team spent in it</summary>
+        public Dictionary<string, double>? MechTimeSec { get; set; }
     }
 
     internal class PlayerDto {
@@ -722,6 +948,10 @@ internal class ExportService {
         public long Occupations { get; set; }
         public int ClaimTimeSec { get; set; }
         public int? MaxBattleHigh { get; set; }
+        // ── Rival Wings only ──
+        public long? Ceruleum { get; set; }
+        /// <summary>mech → seconds this player piloted it</summary>
+        public Dictionary<string, double>? MechTimeSec { get; set; }
     }
 
     internal class CombatDto {

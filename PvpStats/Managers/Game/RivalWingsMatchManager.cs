@@ -114,6 +114,16 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
         base.Dispose();
     }
 
+    /// <summary>The combat logger is shared with Frontline (one set of hooks).</summary>
+    private FrontlineCombatLogger? CombatLogger => Plugin.FLMatchManager?.CombatLogger;
+
+    protected override void OnTerritoryChanged(uint territoryId) {
+        if(IsMatchInProgress() && MatchHelper.GetRivalWingsMap(Plugin.GameState.GetCurrentDutyId()) == null && _currentMatchTimeline?.SelfCombatLog != null) {
+            CombatLogger?.Stop();
+        }
+        base.OnTerritoryChanged(territoryId);
+    }
+
     private IntPtr RWDirectorCtorDetour(IntPtr p1, IntPtr p2, IntPtr p3, IntPtr p4) {
         try {
             Plugin.Log.Debug("rw director .ctor detour entered.");
@@ -171,6 +181,12 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
                         MercClaims = new(),
                         MidClaims = new()
                     };
+                    var logger = CombatLogger;
+                    if(logger != null && (Plugin.Configuration.EnableCombatLogRW ?? true)) {
+                        _currentMatchTimeline.SelfCombatLog = new();
+                        _currentMatchTimeline.SelfShield = new();
+                        logger.Start(_currentMatchTimeline.SelfCombatLog, _currentMatchTimeline.SelfShield);
+                    }
                 }
                 
                 unsafe {
@@ -198,6 +214,8 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
     private void RWMatchEnd10Detour(IntPtr p1, IntPtr p2) {
         try {
             Plugin.Log.Debug("rw match end detour entered.");
+            //stop logging on the game thread so the log isn't mutated while it's being saved
+            if(_currentMatchTimeline?.SelfCombatLog != null) CombatLogger?.Stop();
 
             RivalWingsResultsPacket resultsPacket;
             RivalWingsContentDirector director;
@@ -214,7 +232,21 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
                 if(ProcessMatchResults(resultsPacket, director)) {
                     await Plugin.RWCache.UpdateMatch(CurrentMatch!);
                     if(_currentMatchTimeline != null) {
+                        //compress the combat log once, off the game thread
+                        _currentMatchTimeline.PackCombatLog();
                         await Plugin.Storage.UpdateRWTimeline(_currentMatchTimeline);
+                    }
+                    if(Plugin.Configuration.AutoExportRWMatchHtml ?? false) {
+                        var finished = CurrentMatch!;
+                        var timeline = _currentMatchTimeline;
+                        _ = Task.Run(async () => {
+                            try {
+                                var path = await Plugin.Exporter.ExportRivalWingsMatchHtml(finished, timeline);
+                                if(path != null) Plugin.ChatGui.Print($"[FLStats Plus] Rival Wings report saved: {path}");
+                            } catch(Exception e) {
+                                Plugin.Log.Error(e, "rw auto export failed");
+                            }
+                        });
                     }
                     _ = Plugin.WindowManager.RefreshRWWindow();
                 }
@@ -502,6 +534,7 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
         if(!IsMatchInProgress()) {
             return;
         }
+        if(_currentMatchTimeline?.SelfShield != null) CombatLogger?.SampleSelfShield();
         var director = (RivalWingsContentDirector*)(IntPtr)EventFramework.Instance()->GetInstanceContentDirector();
         if(director == null) {
             return;

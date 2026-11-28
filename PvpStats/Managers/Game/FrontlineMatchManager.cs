@@ -27,6 +27,8 @@ internal class FrontlineMatchManager : MatchManager<FrontlineMatch> {
     //Battle High only changes on kills/deaths; scanning 72 players' statuses every frame is wasteful
     private static readonly TimeSpan PlayerScanInterval = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>Shared with Rival Wings: one set of hooks for both modes.</summary>
+    internal FrontlineCombatLogger? CombatLogger => _combatLogger;
     internal string CombatLogOverhead => _combatLogger?.OverheadSummary ?? "Combat log unavailable.";
     private DateTime _lastPrint = DateTime.MinValue;
 

@@ -179,7 +179,7 @@ public sealed class Plugin : IDisposable {
                 HelpMessage = "Opens match details window of last played match."
             });
             CommandManager.AddHandler(ExportCommandName, new CommandInfo(OnExportCommand) {
-                HelpMessage = "Export Frontline data. /flpexport → last match as HTML. /flpexport all → full Frontline history as HTML. /flpexport json | csv → full history as JSON/CSV. /flpexport folder → open export folder."
+                HelpMessage = "Export Frontline data. /flpexport → last match as HTML. /flpexport all → full Frontline history as HTML. /flpexport json | csv → full history as JSON/CSV. /flpexport folder → open export folder. Add rw for Rival Wings: /flpexport rw, /flpexport rw all, /flpexport rw json | csv."
             });
 
 #if DEBUG
@@ -300,9 +300,19 @@ public sealed class Plugin : IDisposable {
 
     private void OnExportCommand(string command, string args) {
         var arg = args.Trim().ToLowerInvariant();
+        // "/flpexport rw ..." exports Rival Wings; everything else is Frontline
+        bool rw = arg == "rw" || arg.StartsWith("rw ");
+        if(rw) arg = arg[2..].Trim();
         Task.Run(async () => {
             try {
-                string? path = arg switch {
+                string? path = rw ? arg switch {
+                    "" or "last" => await Exporter.ExportLastRivalWingsMatchHtml(),
+                    "all" or "history" => await Exporter.ExportRivalWingsHistoryHtml(Exporter.AllRivalWingsMatches()),
+                    "json" => await Exporter.ExportRivalWingsJson(Exporter.AllRivalWingsMatches()),
+                    "csv" => await Exporter.ExportRivalWingsCsv(Exporter.AllRivalWingsMatches()),
+                    "folder" => Exporter.OpenExportFolder(),
+                    _ => null,
+                } : arg switch {
                     "" or "last" => await Exporter.ExportLastFrontlineMatchHtml(),
                     "all" or "history" => await Exporter.ExportFrontlineHistoryHtml(Exporter.AllFrontlineMatches()),
                     "json" => await Exporter.ExportFrontlineJson(Exporter.AllFrontlineMatches()),
@@ -315,7 +325,7 @@ public sealed class Plugin : IDisposable {
                         ChatGui.Print($"[FLStats Plus] Exported to {path}");
                         Exporter.OpenFile(path);
                     } else {
-                        ChatGui.PrintError("[FLStats Plus] Nothing to export. Usage: /flpexport [last|all|json|csv|folder]");
+                        ChatGui.PrintError("[FLStats Plus] Nothing to export. Usage: /flpexport [rw] [last|all|json|csv|folder]");
                     }
                 }
             } catch(Exception e) {

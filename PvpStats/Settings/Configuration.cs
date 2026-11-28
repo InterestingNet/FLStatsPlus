@@ -29,6 +29,8 @@ public class Configuration : IPluginConfiguration {
     /// <summary>Where HTML/JSON/CSV exports are saved. Empty = the plugin's config folder\exports.</summary>
     public string? ExportFolder { get; set; }
     public bool? EnableTimelineRW { get; set; }
+    public bool? EnableCombatLogRW { get; set; }
+    public bool? AutoExportRWMatchHtml { get; set; }
 
     public bool? DisableMatchGuardsRW { get; set; }
     public bool EnablePlayerLinking { get; set; } = true;
