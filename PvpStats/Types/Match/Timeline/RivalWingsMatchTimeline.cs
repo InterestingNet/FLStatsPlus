@@ -24,6 +24,12 @@ public class RivalWingsMatchTimeline : PvpMatchTimeline {
     /// <summary>FLStatsPlus: <see cref="SelfCombatLog"/> as gzip-compressed JSON (see <see cref="CombatLogCodec"/>).</summary>
     public byte[]? SelfCombatLogPacked { get; set; }
 
+    /// <summary>FLStatsPlus: damage on towers, cores and other non-players that your client saw, by source and minute.</summary>
+    public List<NpcDamageBucket>? NearbyNpcDamage { get; set; }
+
+    /// <summary>FLStatsPlus: HP % of those targets whenever it changed (to tell which tower/core each one is).</summary>
+    public List<NpcHpSample>? NearbyNpcHp { get; set; }
+
     public void PackCombatLog() {
         if(SelfCombatLog != null) {
             SelfCombatLogPacked = CombatLogCodec.Pack(SelfCombatLog);

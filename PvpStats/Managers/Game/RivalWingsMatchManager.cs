@@ -186,6 +186,9 @@ internal class RivalWingsMatchManager : MatchManager<RivalWingsMatch> {
                         _currentMatchTimeline.SelfCombatLog = new();
                         _currentMatchTimeline.SelfShield = new();
                         logger.Start(_currentMatchTimeline.SelfCombatLog, _currentMatchTimeline.SelfShield);
+                        _currentMatchTimeline.NearbyNpcDamage = new();
+                        _currentMatchTimeline.NearbyNpcHp = new();
+                        logger.StartNpcTracking(_currentMatchTimeline.NearbyNpcDamage, _currentMatchTimeline.NearbyNpcHp);
                     }
                 }
                 

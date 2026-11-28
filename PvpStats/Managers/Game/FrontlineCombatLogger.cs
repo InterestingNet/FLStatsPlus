@@ -71,6 +71,28 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
 
     public bool IsActive => _sink != null;
 
+    // ── Rival Wings: damage on non-player targets near you, by who dealt it ──
+    private List<NpcDamageBucket>? _npcSink;
+    private List<NpcHpSample>? _npcHpSink;
+    private DateTime _npcStart;
+    private readonly Dictionary<(uint Target, NpcDamageSource Source, int Minute), NpcDamageBucket> _npcBuckets = [];
+    private sealed record NpcInfo(uint NameId, string Name, uint MaxHp);
+    // entity id → NPC info, or null for players / pets / anything we don't track
+    private readonly Dictionary<uint, NpcInfo?> _npcInfo = [];
+    private readonly Dictionary<uint, byte> _npcLastPct = [];
+
+    /// <summary>Also record every hit on non-player targets the game sends you (Rival Wings). Call after <see cref="Start"/>.</summary>
+    public void StartNpcTracking(List<NpcDamageBucket> sink, List<NpcHpSample> hpSink) {
+        lock(_lock) {
+            _npcBuckets.Clear();
+            _npcInfo.Clear();
+            _npcLastPct.Clear();
+            _npcStart = DateTime.UtcNow;
+            _npcSink = sink;
+            _npcHpSink = hpSink;
+        }
+    }
+
     // cached per match (game thread only)
     private uint _localId;
     private readonly HashSet<uint> _petIds = [];
@@ -129,6 +151,8 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             }
             _sink = null;
             _shieldSink = null;
+            _npcSink = null;
+            _npcHpSink = null;
         }
     }
 
@@ -147,6 +171,82 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
         lock(_lock) {
             _shieldSink?.Add(new ShieldSample { Timestamp = DateTime.UtcNow, Percent = (byte)pct, MaxHp = ch->MaxHealth });
         }
+    }
+
+    /// <summary>
+    /// Adds the damage of one action packet to the per-target buckets when it hit non-player targets.
+    /// Cheap for everything else: one dictionary lookup per target id.
+    /// </summary>
+    private void TrackNpcHits(bool casterIsSelf, Character* casterPtr, ActionEffectHandler.Header* header,
+        ActionEffectHandler.TargetEffects* effects, GameObjectId* targetIds) {
+        NpcDamageSource? source = null;
+        for(var i = 0; i < header->NumTargets; i++) {
+            var targetId = (uint)(targetIds[i] & uint.MaxValue);
+            if(!_npcInfo.TryGetValue(targetId, out var info)) {
+                var obj = _plugin.ObjectTable.SearchByEntityId(targetId);
+                if(obj == null) continue; // not loaded yet: try again on the next hit
+                info = ResolveNpc(obj);
+                _npcInfo[targetId] = info;
+            }
+            if(info == null) continue;
+            long dmg = 0;
+            for(var j = 0; j < 8; j++) {
+                ref var fx = ref effects[i].Effects[j];
+                if(fx.Type is not ((byte)ActionEffectType.Damage or (byte)ActionEffectType.BlockedDamage or (byte)ActionEffectType.ParriedDamage)) continue;
+                if((fx.Param4 & 0x80) == 0x80) continue; // reflected back onto the caster
+                uint amount = fx.Value;
+                if((fx.Param4 & 0x40) == 0x40) amount += (uint)fx.Param3 << 16;
+                dmg += amount;
+            }
+            if(dmg == 0) continue;
+            source ??= CasterSource(casterIsSelf, casterPtr);
+            int minute = (int)((DateTime.UtcNow - _npcStart).TotalMinutes);
+            var key = (targetId, source.Value, minute);
+            lock(_lock) {
+                if(_npcSink == null) return;
+                if(!_npcBuckets.TryGetValue(key, out var b)) {
+                    b = new NpcDamageBucket { TargetId = targetId, TargetNameId = info.NameId, TargetName = info.Name, TargetMaxHp = info.MaxHp, Source = source.Value, Minute = minute };
+                    _npcBuckets[key] = b;
+                    _npcSink.Add(b);
+                }
+                b.Damage += dmg;
+                b.Hits++;
+            }
+        }
+    }
+
+    private static NpcDamageSource CasterSource(bool casterIsSelf, Character* casterPtr) {
+        if(casterPtr == null) return casterIsSelf ? NpcDamageSource.YouOnFoot : NpcDamageSource.Npc;
+        var go = (CSGameObject*)casterPtr;
+        bool player = go->ObjectKind == FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Pc;
+        // a player's pet counts as that player on foot
+        bool pet = !player && go->OwnerId != 0xE0000000 && go->OwnerId != 0;
+        // piloting a mech changes the player's model
+        bool mech = player && casterPtr->ModelContainer.ModelCharaId != 0;
+        if(casterIsSelf) return mech ? NpcDamageSource.YouInMech : NpcDamageSource.YouOnFoot;
+        if(player) return mech ? NpcDamageSource.PlayerInMech : NpcDamageSource.PlayerOnFoot;
+        return pet ? NpcDamageSource.PlayerOnFoot : NpcDamageSource.Npc;
+    }
+
+    /// <summary>NPC info for a battle NPC that isn't someone's pet; null for players and everything else.</summary>
+    private static NpcInfo? ResolveNpc(IGameObject obj) {
+        if(obj is not IBattleNpc npc) return null;
+        if(npc.OwnerId != 0xE0000000 && npc.OwnerId != 0) return null;
+        return new NpcInfo(npc.NameId, npc.Name.TextValue, npc.MaxHp);
+    }
+
+    private void SampleNpcHp(uint targetId, byte pct) {
+        if(_npcLastPct.TryGetValue(targetId, out var last) && last == pct) return;
+        _npcLastPct[targetId] = pct;
+        lock(_lock) {
+            _npcHpSink?.Add(new NpcHpSample { Timestamp = DateTime.UtcNow, TargetId = targetId, Percent = pct });
+        }
+    }
+
+    /// <summary>True when you're piloting a mech (your model is replaced).</summary>
+    private static bool SelfInMech() {
+        var me = (Character*)FFXIVClientStructs.FFXIV.Client.Game.Control.Control.GetLocalPlayer();
+        return me != null && me->ModelContainer.ModelCharaId != 0;
     }
 
     /// <summary>Your entity id; resolved once per match on the game thread.</summary>
@@ -268,6 +368,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             bool fromPet = casterEntityId != local && (ownerId == local || _petIds.Contains(casterEntityId));
             bool casterIsSelf = casterEntityId == local || fromPet;
             if(fromPet) _petIds.Add(casterEntityId);
+            if(_npcSink != null) TrackNpcHits(casterIsSelf, casterPtr, header, effects, targetIds);
             if(!casterIsSelf) {
                 bool hitsMe = false;
                 for(var i = 0; i < header->NumTargets; i++) {
@@ -281,6 +382,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             uint actionId = header->SpellId;
             var info = ActionInfo(actionId);
 
+            bool inMech = casterIsSelf && _npcSink != null && SelfInMech();
             for(var i = 0; i < header->NumTargets; i++) {
                 var targetId = (uint)(targetIds[i] & uint.MaxValue);
                 bool targetIsSelf = targetId == local;
@@ -295,6 +397,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
                     Icon = info.Icon,
                     FromPet = fromPet,
                     GlobalSequence = header->GlobalSequence,
+                    InMech = inMech,
                     Direction = casterIsSelf && targetIsSelf ? CombatDirection.Self
                         : casterIsSelf ? CombatDirection.Dealt : CombatDirection.Taken,
                 };
@@ -489,6 +592,10 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
     private void EffectResultDetour(uint targetId, IntPtr data, byte isReplay) {
         long t0 = 0;
         try {
+            if(_npcHpSink != null && data != IntPtr.Zero && _npcInfo.TryGetValue(targetId, out var npc) && npc != null) {
+                var r = (EffectResultHeader*)data;
+                if(r->MaxHp > 0) SampleNpcHp(targetId, (byte)Math.Min(100, (long)r->CurrentHp * 100 / r->MaxHp));
+            }
             // fast path: nothing to match unless one of your hits landed on a shield
             if(_sink == null || _pendingShield.Count == 0 || data == IntPtr.Zero) return;
             t0 = Stopwatch.GetTimestamp();

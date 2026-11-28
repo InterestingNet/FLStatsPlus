@@ -28,6 +28,8 @@ public enum CombatEntryKind {
 /// </summary>
 public class CombatLogEntry {
     public DateTime Timestamp { get; set; }
+    /// <summary>Rival Wings: you were piloting a mech when you did this.</summary>
+    public bool InMech { get; set; }
     public CombatDirection Direction { get; set; }
     public CombatEntryKind Kind { get; set; }
 
