@@ -8,7 +8,7 @@
 :root{
   --bg:#0c0e13;--panel:rgba(21,23,31,.94);--panel2:rgba(33,36,47,.92);--panel3:#14161d;
   --gold:#4f8fd9;--gold2:#a9cdf5;--line:#2a3446;--line2:rgba(42,52,70,.55);--text:#e4e9f1;--dim:#8d97a8;--tick:#6fd3e8;
-  --Maelstrom:#d0453f;--Adders:#d9b53c;--Flames:#4b8fd6;
+  --Maelstrom:#d0453f;--Adders:#d9b53c;--Flames:#4b8fd6;--Falcons:#4b8fd6;--Ravens:#d0453f;
   --dmg:#e2774a;--heal:#6fcf7e;--crit:#f0c54a;--dh:#b49cf0;--bad:#c85a5a;--good:#5fb87a;
 }
 *{box-sizing:border-box}
@@ -59,7 +59,7 @@ tr.teamrow td{font-weight:600;border-top:1px solid var(--line)}
 .bar i{position:absolute;inset:0 auto 0 0;border-radius:3px}
 .pill{display:inline-block;font-size:10.5px;padding:0 5px;border-radius:2px;border:1px solid var(--line);color:var(--dim);margin-left:4px}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
-.t-Maelstrom{color:var(--Maelstrom)}.t-Adders{color:var(--Adders)}.t-Flames{color:var(--Flames)}
+.t-Maelstrom{color:var(--Maelstrom)}.t-Adders{color:var(--Adders)}.t-Flames{color:var(--Flames)}.t-Falcons{color:var(--Falcons)}.t-Ravens{color:var(--Ravens)}
 .place{font-family:Georgia,serif;font-weight:700}
 .p1{color:var(--gold2)}.p2{color:#c9c9c9}.p3{color:#b07a52}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -116,9 +116,28 @@ function loadReport(){
   return {schema:1,plugin:"FLStats Plus",generated:new Date().toISOString(),mode:"history",matches:[]};
 }
 const R=loadReport();
-const TEAMS=["Maelstrom","Adders","Flames"];
-const ALLI=["A","B","C"];
-const STATS=[["kills","Kills"],["deaths","Deaths"],["assists","Assists"],["damageToPCs","Damage to PCs"],["damageToOther","Damage to Other"],["damageTaken","Damage Taken"],["hpRestored","HP Restored"]];
+/* One template, two games: Frontline ("fl", default) and Rival Wings ("rw"). */
+const RW=R.game==='rw';
+const GAME=RW?'Rival Wings':'Frontline',PFX=RW?'RW':'FL';
+const TEAMS=RW?["Falcons","Ravens"]:["Maelstrom","Adders","Flames"];
+const ALLI=RW?["A","B","C","D","E","F"]:["A","B","C"];
+const STATS=[["kills","Kills"],["deaths","Deaths"],["assists","Assists"],["damageToPCs","Damage to PCs"],["damageToOther","Damage to Other"],["damageTaken","Damage Taken"],["hpRestored","HP Restored"],...(RW?[["ceruleum","Ceruleum"]]:[])];
+const MECHS=["Chaser","Oppressor","Justice"];
+const mechSec=p=>p&&p.mechTimeSec?sum(MECHS,k=>p.mechTimeSec[k]||0):0;
+document.title=`FLStats Plus — ${GAME} Report`;
+/* Rival Wings has a winner and a loser instead of 1st/2nd/3rd: swap the wording everywhere. */
+const RW_WORDS=[["Longest 1st-place streak","Longest win streak"],["Longest streak without 1st","Longest losing streak"],
+  ["rolling 1st-place rate (20 matches) and average place","rolling win rate (20 matches)"],["Rolling 1st-place rate","Rolling win rate"],["Placement Over Time","Wins Over Time"],
+  ["Your 1st-place rate","Your win rate"],["How often their team placed 1st","How often their team won"],["Your 1st Rate","Your Win Rate"],
+  ["1st together","Wins together"],["1st Together","Wins Together"],["Your 1st vs","Your Wins vs"],["1st Rate","Win Rate"],["1st rate","win rate"],
+  ["PLACEMENT","RESULT"],["'Damage to Other' only counts objective damage (e.g. Shatter ice)","'Damage to Other' counts damage to towers, cores and other non-player targets"]];
+function rwWords(root){
+  if(!RW||!root)return;
+  const fix=t=>{let o=t;for(const[a,b]of RW_WORDS)if(o.includes(a))o=o.split(a).join(b);return o.trim()==='1st'?o.replace('1st','Wins'):o};
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
+  while((n=w.nextNode())){if(/1st|PLACEMENT|Placement|Damage to Other/.test(n.nodeValue)){const v=fix(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v}}
+  root.querySelectorAll('[title]').forEach(e=>{const o=e.getAttribute('title')||'',v=fix(o);if(v!==o)e.setAttribute('title',v)});
+}
 
 function prep(m){
   m._t=new Date(m.start).getTime();
@@ -146,7 +165,7 @@ const kfmt=n=>n==null||isNaN(n)?"—":Math.abs(n)>=1e6?(n/1e6).toFixed(2)+"M":Ma
 const pct=(x,d=1)=>x==null||isNaN(x)||!isFinite(x)?"—":(x*100).toFixed(d)+"%";
 const mmss=s=>{if(s==null||isNaN(s))return"—";s=Math.max(0,Math.round(s));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
 const dt=t=>new Date(t).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
-const placeTxt=p=>p==null?"—":`<span class="place p${p+1}">${["1st","2nd","3rd"][p]||p+1}</span>`;
+const placeTxt=p=>p==null?"—":RW?`<span class="place p${p===0?1:3}">${p===0?"Win":"Loss"}</span>`:`<span class="place p${p+1}">${["1st","2nd","3rd"][p]||p+1}</span>`;
 const teamTxt=t=>t?`<span class="t-${t}">●</span> ${esc(t)}`:"—";
 const median=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y),h=s.length>>1;return s.length%2?s[h]:(s[h-1]+s[h])/2};
 const sum=(a,f)=>a.reduce((x,y)=>x+(f?f(y):y),0);
@@ -160,6 +179,7 @@ function hideTip(){tip.style.display='none'}
 
 /* Generic sortable table.  cols: {k,label,l(left),fmt(v,row),heat:'hi'|'lo',title} */
 function table(host,rows,cols,opt={}){
+  cols=cols.filter(c=>RW?!c.fl:!c.rw);
   let sortK=opt.sort||cols.find(c=>c.def)?.k||cols[0].k,dir=opt.dir??-1;
   const wrap=document.createElement('div');host.innerHTML='';host.appendChild(wrap);
   const draw=()=>{
@@ -207,7 +227,7 @@ function buildFilters(){
   $('#filters').innerHTML=`
    <label>Map<select id="fMap"><option value="">All maps</option>${maps.map(m=>`<option ${F.map===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
    <label>Your job<select id="fJob"><option value="">All jobs</option>${jobs.map(j=>`<option ${F.job===j?'selected':''}>${j}</option>`).join('')}</select></label>
-   <label>Result<select id="fRes"><option value="">Any</option><option value="0">1st</option><option value="1">2nd</option><option value="2">3rd</option></select></label>
+   <label>Result<select id="fRes"><option value="">Any</option>${RW?'<option value="0">Win</option><option value="1">Loss</option>':'<option value="0">1st</option><option value="1">2nd</option><option value="2">3rd</option>'}</select></label>
    <label>From<input type="date" id="fFrom" value="${F.from}"></label>
    <label>To<input type="date" id="fTo" value="${F.to}"></label>
    <label>Tag contains<input id="fTag" value="${esc(F.tag)}" placeholder="tag" size="9"></label>
@@ -243,7 +263,7 @@ function filtered(){
 /* ═══════════════════════════ shared stat math ═══════════════════════════ */
 /* Accumulates a set of (player, match) rows into PvpStats-style totals / per-match / per-minute / median contribution. */
 function aggregate(entries){ // entries: [{p, m}]
-  const a={n:entries.length,min:0,places:[0,0,0],placeSum:0,placeN:0,teamKills:0,contrib:{},bh:[],claim:0,occ:0};
+  const a={n:entries.length,min:0,mech:0,places:[0,0,0],placeSum:0,placeN:0,teamKills:0,contrib:{},bh:[],claim:0,occ:0};
   STATS.forEach(([k])=>{a[k]=0;a.contrib[k]=[]});
   for(const {p,m} of entries){
     a.min+=m._min;
@@ -251,7 +271,7 @@ function aggregate(entries){ // entries: [{p, m}]
     const tt=m._teamTot[p.team];a.teamKills+=tt?.kills||0;
     STATS.forEach(([k])=>{a[k]+=p[k]||0;if(tt&&tt[k])a.contrib[k].push((p[k]||0)/tt[k])});
     if(p.maxBattleHigh!=null)a.bh.push(p.maxBattleHigh);
-    a.occ+=p.occupations||0;a.claim+=p.claimTimeSec||0;
+    a.occ+=p.occupations||0;a.claim+=p.claimTimeSec||0;a.mech+=mechSec(p);
   }
   a.ka=a.kills+a.assists;
   a.kda=a.ka/Math.max(a.deaths,1);
@@ -260,7 +280,7 @@ function aggregate(entries){ // entries: [{p, m}]
   a.lives=a.deaths+a.n;
   a.dmgPerLife=safeDiv(a.damageToPCs,a.lives);a.takenPerLife=safeDiv(a.damageTaken,a.lives);a.hpPerLife=safeDiv(a.hpRestored,a.lives);
   a.avgPlace=safeDiv(a.placeSum,a.placeN);a.firstRate=safeDiv(a.places[0],a.placeN);
-  a.avgBH=a.bh.length?sum(a.bh)/a.bh.length:NaN;
+  a.avgBH=a.bh.length?sum(a.bh)/a.bh.length:NaN;a.mech_pm=safeDiv(a.mech,a.n);
   STATS.forEach(([k])=>{a[k+"_pm"]=safeDiv(a[k],a.n);a[k+"_min"]=safeDiv(a[k],a.min);a[k+"_c"]=median(a.contrib[k])});
   return a;
 }
@@ -287,7 +307,7 @@ function enhancePanels(root){
     h.prepend(b);h.style.cursor='pointer';h.title='Click to minimize / expand';h.onclick=e=>{if(e.target===h)b.click()};sec.classList.toggle('collapsed',COLLAPSED.has(k));
   });
 }
-new MutationObserver(()=>enhancePanels($('#view'))).observe(document.getElementById('view'),{childList:true,subtree:true});
+new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'))}).observe(document.getElementById('view'),{childList:true,subtree:true});
 function openMatch(m){SEL=m;VIEW="match";MD.cast=null;MD.atPos=0;refresh();scrollTo({top:0,behavior:'smooth'})}
 
 function refresh(){
@@ -307,14 +327,16 @@ function viewMatches(v,ms){
   v.innerHTML=`<section class="panel"><header><h2>Matches</h2><span class="dim">click a match for its scoreboard, graphs and your combat log</span></header><div class="body" id="tbl"></div></section>`;
   const rows=ms.map(m=>({m,t:m._t,map:m.mapName,type:m.mapType,job:m._you?.job||"",team:m._team,place:m._place,dur:m.durationSec,
     k:m._you?.kills,d:m._you?.deaths,a:m._you?.assists,dmg:m._you?.damageToPCs,hp:m._you?.hpRestored,bh:m._you?.maxBattleHigh,
-    pts:m._team?m.teams[m._team].totalPoints:null,wm:m.wolfMarks,tags:m.tags||"",fav:m.favorite,log:!!(m.combat||m.combatSummary)}));
+    pts:m._team?m.teams[m._team].totalPoints:null,wm:m.wolfMarks,tags:m.tags||"",fav:m.favorite,log:!!(m.combat||m.combatSummary),
+    cer:m._you?.ceruleum,mech:mechSec(m._you),core:m._team?m.teams[m._team]?.core:null}));
   table($('#tbl'),rows,[
     {k:'t',label:'Start Time',l:1,fmt:(v,r)=>`${r.fav?'<span style="color:var(--gold)">★</span> ':''}${dt(v)}`,def:1},
-    {k:'map',label:'Map',l:1,fmt:(v,r)=>`${esc(v)} <span class="pill">${esc(r.type)}</span>`},
+    {k:'map',label:'Map',l:1,fmt:(v,r)=>RW?esc(v):`${esc(v)} <span class="pill">${esc(r.type)}</span>`},
     {k:'job',label:'Job',l:1},{k:'team',label:'Team',l:1,fmt:teamTxt},{k:'place',label:'Result',fmt:placeTxt},
-    {k:'pts',label:'Team Pts',fmt:v=>fmt(v)},{k:'dur',label:'Duration',fmt:mmss},
+    {k:'pts',label:'Team Pts',fmt:v=>fmt(v),fl:1},{k:'core',label:'Your Core',fmt:v=>v==null?'—':v+'%',rw:1,title:'Your core integrity at the end'},{k:'dur',label:'Duration',fmt:mmss},
     {k:'k',label:'K'},{k:'d',label:'D'},{k:'a',label:'A'},{k:'dmg',label:'Dmg to PCs',fmt:kfmt},{k:'hp',label:'HP Rest.',fmt:kfmt},
-    {k:'bh',label:'Max BH',fmt:v=>v==null?'—':v},{k:'wm',label:'Wolf Marks',fmt:v=>fmt(v)},
+    {k:'bh',label:'Max BH',fmt:v=>v==null?'—':v,fl:1},{k:'wm',label:'Wolf Marks',fmt:v=>fmt(v),fl:1},
+    {k:'cer',label:'Ceruleum',fmt:v=>fmt(v),rw:1},{k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'—',rw:1,title:'Time you spent piloting a mech'},
     {k:'log',label:'Log',fmt:v=>v?'<span class="good">✓</span>':'<span class="dim">—</span>',title:'Personal combat log recorded'},
     {k:'tags',label:'Tags',l:1}],{sort:'t',dir:-1,onClick:r=>openMatch(r.m)});
 }
@@ -335,9 +357,11 @@ function viewSummary(v,ms){
   const wm=sum(ms,m=>m.wolfMarks||0),sx=sum(ms,m=>m.seriesXP||0);
   v.innerHTML=`
   <section class="panel"><header><h2>Overview</h2></header><div class="body tiles">
-   ${[["Matches",fmt(A.n)],["1st",fmt(A.places[0]),pct(A.places[0]/A.placeN)],["2nd",fmt(A.places[1]),pct(A.places[1]/A.placeN)],["3rd",fmt(A.places[2]),pct(A.places[2]/A.placeN)],
+   ${(RW?[["Matches",fmt(A.n)],["Wins",fmt(A.places[0]),pct(A.places[0]/A.placeN)],["Losses",fmt(A.places[1]),pct(A.places[1]/A.placeN)],["Avg Match Length",mmss(A.min*60/A.n)],
+     ["KDA",fmt(A.kda,2)],["Kill Participation",pct(A.kp)],["Ceruleum / match",fmt(A.ceruleum_pm,1)],["Mech time / match",mmss(A.mech_pm)],["Time Played",(A.min/60).toFixed(1)+" h"]]
+    :[["Matches",fmt(A.n)],["1st",fmt(A.places[0]),pct(A.places[0]/A.placeN)],["2nd",fmt(A.places[1]),pct(A.places[1]/A.placeN)],["3rd",fmt(A.places[2]),pct(A.places[2]/A.placeN)],
      ["Average Place",fmt(A.avgPlace,2)],["Avg Match Length",mmss(A.min*60/A.n)],["KDA",fmt(A.kda,2)],["Kill Participation",pct(A.kp)],
-     ["Avg Max Battle High",fmt(A.avgBH,1)],["Wolf Marks earned",fmt(wm)],["Series XP earned",fmt(sx)],["Time Played",(A.min/60).toFixed(1)+" h"]]
+     ["Avg Max Battle High",fmt(A.avgBH,1)],["Wolf Marks earned",fmt(wm)],["Series XP earned",fmt(sx)],["Time Played",(A.min/60).toFixed(1)+" h"]])
      .map(([k,v,s])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`).join('')}
   </div></section>
   <section class="panel"><header><h2>Average Performance</h2><span class="dim">'Damage to Other' only counts objective damage (e.g. Shatter ice)</span></header><div class="body" id="perf"></div></section>
@@ -356,16 +380,16 @@ function viewSummary(v,ms){
   </div>`;
   const perfRows=[["Per match","_pm",kfmt],["Per minute","_min",v=>fmt(v,v<100?2:0)],["Median team contribution","_c",v=>pct(v)]].map(([l,s,f])=>{const r={l};STATS.forEach(([k])=>r[k]=A[k+s]);r.f=f;return r});
   table($('#perf'),perfRows,[{k:'l',label:'',l:1},...STATS.map(([k,l])=>({k,label:l,fmt:(v,r)=>r.f(v)}))],{csv:true,noscroll:1});
-  $('#perf').insertAdjacentHTML('beforeend',`<div class="tiles" style="margin-top:10px">${[["KDA",fmt(A.kda,2)],["Kill Participation",pct(A.kp)],["Dmg per Kill/Assist",kfmt(A.dmgPerKA)],["Dmg per Life",kfmt(A.dmgPerLife)],["Taken per Life",kfmt(A.takenPerLife)],["HP per Life",kfmt(A.hpPerLife)],["Occupations / match",fmt(A.occ/A.n,2)]].map(([k,v])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>`);
+  $('#perf').insertAdjacentHTML('beforeend',`<div class="tiles" style="margin-top:10px">${[["KDA",fmt(A.kda,2)],["Kill Participation",pct(A.kp)],["Dmg per Kill/Assist",kfmt(A.dmgPerKA)],["Dmg per Life",kfmt(A.dmgPerLife)],["Taken per Life",kfmt(A.takenPerLife)],["HP per Life",kfmt(A.hpPerLife)],RW?["Mech time / match",mmss(A.mech_pm)]:["Occupations / match",fmt(A.occ/A.n,2)]].map(([k,v])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>`);
   const grp=o=>Object.entries(o).map(([k,es])=>{const g=aggregate(es);return{k,n:g.n,first:g.places[0],fr:g.firstRate,avg:g.avgPlace,kda:g.kda,dmg:g.damageToPCs_pm}});
-  table($('#jobsPlayed'),grp(byJob),[{k:'k',label:'Job',l:1},{k:'n',label:'Matches',def:1},{k:'first',label:'1st'},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avg',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo'},{k:'kda',label:'KDA',fmt:v=>fmt(v,2),heat:'hi'},{k:'dmg',label:'Dmg/Match',fmt:kfmt,heat:'hi'}]);
-  table($('#maps'),grp(byMap),[{k:'k',label:'Map',l:1},{k:'n',label:'Matches',def:1},{k:'first',label:'1st'},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avg',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo'},{k:'kda',label:'KDA',fmt:v=>fmt(v,2)},{k:'dmg',label:'Dmg/Match',fmt:kfmt}]);
+  table($('#jobsPlayed'),grp(byJob),[{k:'k',label:'Job',l:1},{k:'n',label:'Matches',def:1},{k:'first',label:'1st'},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avg',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo',fl:1},{k:'kda',label:'KDA',fmt:v=>fmt(v,2),heat:'hi'},{k:'dmg',label:'Dmg/Match',fmt:kfmt,heat:'hi'}]);
+  table($('#maps'),grp(byMap),[{k:'k',label:'Map',l:1},{k:'n',label:'Matches',def:1},{k:'first',label:'1st'},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avg',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo',fl:1},{k:'kda',label:'KDA',fmt:v=>fmt(v,2)},{k:'dmg',label:'Dmg/Match',fmt:kfmt}]);
   // trend
   const ordered=E.slice().sort((a,b)=>a.m._t-b.m._t),Wn=20,firstPts=[],avgPts=[];
   ordered.forEach((e,i)=>{const w=ordered.slice(Math.max(0,i-Wn+1),i+1).filter(x=>x.m._place!=null);firstPts.push([i+1,w.filter(x=>x.m._place===0).length/(w.length||1)]);avgPts.push([i+1,sum(w,x=>x.m._place+1)/(w.length||1)])});
   $('#trend').innerHTML=lineChart([{name:'1st rate',color:'var(--gold2)',pts:firstPts}],{h:170,ymax:1,yfmt:v=>pct(v,0),xfmt:x=>"#"+Math.round(x),xmax:Math.max(ordered.length,2)})+
-    lineChart([{name:'avg place',color:'var(--dh)',pts:avgPts}],{h:140,ymin:1,ymax:3,yfmt:v=>v.toFixed(1),xfmt:x=>"#"+Math.round(x),xmax:Math.max(ordered.length,2)})+
-    `<div class="legend"><span><i class="dot" style="background:var(--gold2)"></i>Rolling 1st-place rate</span><span><i class="dot" style="background:var(--dh)"></i>Rolling average place (lower is better)</span></div>`;
+    (RW?'':lineChart([{name:'avg place',color:'var(--dh)',pts:avgPts}],{h:140,ymin:1,ymax:3,yfmt:v=>v.toFixed(1),xfmt:x=>"#"+Math.round(x),xmax:Math.max(ordered.length,2)}))+
+    `<div class="legend"><span><i class="dot" style="background:var(--gold2)"></i>Rolling 1st-place rate</span>${RW?'':'<span><i class="dot" style="background:var(--dh)"></i>Rolling average place (lower is better)</span>'}</div>`;
   const jobRows=o=>{const t=sum(Object.values(o));return Object.entries(o).map(([k,n])=>({k,n,s:n/t}))};
   table($('#tjobs'),jobRows(teamJobs),[{k:'k',label:'Job',l:1},{k:'n',label:'Count',def:1},{k:'s',label:'Share',fmt:v=>pct(v)+bar(v,.2,'var(--good)')}]);
   table($('#ojobs'),jobRows(oppJobs),[{k:'k',label:'Job',l:1},{k:'n',label:'Count',def:1},{k:'s',label:'Share',fmt:v=>pct(v)+bar(v,.2,'var(--bad)')}]);
@@ -409,6 +433,12 @@ function viewRecords(v,ms){
     r=best(e=>e.p[k]/e.m._min);add("Most (per minute)","Most "+l.toLowerCase()+" / min",r[0],r[1],fmt(r[0],r[0]<100?2:0))});
   r=best(e=>e.p.kills+e.p.assists);add("Most (total)","Most kills + assists",r[0],r[1]);
   r=best(e=>e.p.maxBattleHigh);add("Battle High","Highest Battle High level",r[0],r[1]);
+  if(RW){const coreDiff=e=>{const my=e.m.teams[e.p.team]?.core,op=TEAMS.filter(t=>t!==e.p.team).map(t=>e.m.teams[t]?.core)[0];return my==null||op==null?null:my-op};
+    r=best(e=>e.m._place===0?coreDiff(e):null);add("Match","Biggest win (core difference)",r[0],r[1],`+${fmt(r[0])}%`);
+    r=best(e=>e.m._place===0?coreDiff(e):null,false);add("Match","Closest win (core difference)",r[0],r[1],`+${fmt(r[0])}%`);
+    r=best(e=>e.m._place===1?coreDiff(e):null);add("Match","Closest loss (core difference)",r[0],r[1],`${fmt(r[0])}%`);
+    r=best(e=>mechSec(e.p)||null);add("Mechs","Longest time in mechs",r[0],r[1],mmss(r[0]));
+    for(const k of MECHS){r=best(e=>e.p.mechTimeSec?.[k]||null);add("Mechs",`Longest time in ${k}`,r[0],r[1],mmss(r[0]))}}
   // combat-log records (FLStats Plus)
   const cl=E.filter(e=>e.m.combat||e.m.combatSummary);
   if(cl.length){
@@ -431,12 +461,12 @@ function sourceEntries(ms,src){
 }
 function statCols(){
   return [
-   {k:'n',label:'Matches',def:1},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo'},
+   {k:'n',label:'Matches',def:1},{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi'},{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo',fl:1},
    ...STATS.map(([k,l])=>({k:k+'_pm',label:l.replace('Damage','Dmg')+'/M',fmt:kfmt,heat:k==='deaths'||k==='damageTaken'?'lo':'hi',title:l+' per match'})),
    ...STATS.map(([k,l])=>({k:k+'_c',label:l.replace('Damage','Dmg')+' Contrib',fmt:v=>pct(v),title:'Median share of team total'})),
    {k:'kda',label:'KDA',fmt:v=>fmt(v,2),heat:'hi'},{k:'kp',label:'Kill Part.',fmt:v=>pct(v),heat:'hi'},
    {k:'dmgPerKA',label:'Dmg/KA',fmt:kfmt},{k:'dmgPerLife',label:'Dmg/Life',fmt:kfmt,heat:'hi'},{k:'takenPerLife',label:'Taken/Life',fmt:kfmt},{k:'hpPerLife',label:'HP/Life',fmt:kfmt},
-   {k:'avgBH',label:'Avg Max BH',fmt:v=>fmt(v,1)}];
+   {k:'avgBH',label:'Avg Max BH',fmt:v=>fmt(v,1),fl:1},{k:'mech_pm',label:'Mech Time/M',fmt:v=>v?mmss(v):'—',rw:1,title:'Average time piloting a mech per match'}];
 }
 function srcPicker(id){return `<select id="${id}"><option value="you">Your stats</option><option value="team">Teammates</option><option value="opp">Opponents</option><option value="others">Everyone but you</option><option value="all">Everyone</option></select>`}
 function viewJobs(v,ms){
@@ -511,7 +541,7 @@ function viewDCs(v,ms){
       mateFirst:safeDiv(mates.filter(e=>e.m._place===0).length,mates.length),oppYouFirst:safeDiv(opps.filter(e=>e.m._place===0).length,opps.length),
       ...a,fr:a.firstRate}};
   const rows=Object.entries(by).map(([dc,list])=>rowFor(dc,list,{dc,region:list.find(e=>e.p.region)?.p.region||"",home:homes.includes(dc)}));
-  const statC=[{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi',title:'How often their team placed 1st'},{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo'},
+  const statC=[{k:'fr',label:'1st Rate',fmt:v=>pct(v),heat:'hi',title:'How often their team placed 1st'},{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2),heat:'lo',fl:1},
     {k:'kda',label:'KDA',fmt:v=>fmt(v,2),heat:'hi'},{k:'kills_pm',label:'Kills/M',fmt:v=>fmt(v,2),heat:'hi'},{k:'deaths_pm',label:'Deaths/M',fmt:v=>fmt(v,2),heat:'lo'},
     {k:'assists_pm',label:'Assists/M',fmt:v=>fmt(v,1)},{k:'damageToPCs_pm',label:'Avg Damage',fmt:kfmt,heat:'hi',title:'Average damage to player characters per match'},{k:'damageTaken_pm',label:'Taken/M',fmt:kfmt},
     {k:'hpRestored_pm',label:'HP/M',fmt:kfmt},{k:'dmgPerLife',label:'Dmg/Life',fmt:kfmt,heat:'hi'},{k:'kp',label:'Kill Part.',fmt:v=>pct(v),heat:'hi'}];
@@ -605,7 +635,7 @@ function viewMeta(v,ms){
 /* ─────────── Combat (across matches) ─────────── */
 function viewCombat(v,ms){
   const withLog=ms.filter(m=>m.combatSummary);
-  if(!withLog.length){v.innerHTML='<section class="panel"><div class="empty">No matches in this selection have a personal combat log.<br>Logs are recorded for Frontline matches played with FLStats Plus.</div></section>';return}
+  if(!withLog.length){v.innerHTML='<section class="panel"><div class="empty">No matches in this selection have a personal combat log.<br>Logs are recorded for ${GAME} matches played with FLStats Plus.</div></section>';return}
   const merge=(list,key)=>{const o={};for(const r of list){const k=key(r);const x=(o[k]??={...r,hits:0,damage:0,heal:0,crits:0,directHits:0,killingBlows:0,maxHit:0,matches:0,casts:0,maxTargets:0,bestCast:0,tickDamage:0});
     x.hits+=r.hits||0;x.damage+=r.damage||0;x.heal+=r.heal||0;x.crits+=r.crits||0;x.directHits+=r.directHits||0;x.killingBlows+=r.killingBlows||0;x.maxHit=Math.max(x.maxHit,r.maxHit||0);x.casts=(x.casts||0)+(r.casts||0);x.maxTargets=Math.max(x.maxTargets||0,r.maxTargets||0);x.bestCast=Math.max(x.bestCast||0,r.bestCast||0);x.tickDamage=(x.tickDamage||0)+(r.tickDamage||0);x.matches++}return Object.values(o)};
   const dealt=merge(withLog.flatMap(m=>m.combatSummary.dealt||[]),r=>r.name+"|"+r.kind);
@@ -750,6 +780,7 @@ function viewMatch(v){
   <section class="panel hero">
     <div><h1>${esc(m.mapName)} <span class="dim" style="font-size:15px">${esc(m.mapType)}</span></h1>
       <div class="dim">${dt(m._t)} · ${mmss(m.durationSec)} · ${esc(m.dataCenter||'')} ${m.gameVersion?'· game '+esc(m.gameVersion):''}</div>
+      ${RW?`<div style="margin-top:3px">${TEAMS.map(t=>`${teamTxt(t)} core <b>${m.teams[t]?.core??'—'}%</b>`).join(' &nbsp;vs&nbsp; ')}${m.flyingHighSec?` · <span class="dim">Flying High</span> ${mmss(m.flyingHighSec)}`:''}</div>`:''}
       ${you?`<div style="margin-top:3px">${esc(you.name)} <span class="dim">${esc(you.world)}</span> · <b>${esc(you.job||'')}</b> · ${teamTxt(you.team)} · Alliance ${ALLI[you.alliance]||'?'}
         ${m.wolfMarks!=null?` · <span class="dim">Wolf Marks</span> ${fmt(m.wolfMarks)}`:''}${m.seriesXP!=null?` · <span class="dim">Series XP</span> ${fmt(m.seriesXP)}`:''}</div>`:''}
       <div class="flex" style="margin-top:8px">
@@ -758,7 +789,7 @@ function viewMatch(v){
       </div></div>
     <div class="bigplace">${placeTxt(m._place)}<small>PLACEMENT</small></div>
   </section>
-  ${m.teamPoints||m.battleHigh||m.combat?`<section class="panel" id="atPanel"><header><h2>Match Timeline</h2><div class="flex">
+  ${m.teamPoints||m.battleHigh||m.structures||m.combat?`<section class="panel" id="atPanel"><header><h2>Match Timeline</h2><div class="flex">
      <span class="dim">window</span><select id="atWin"><option value="0">Whole match</option><option value="300">5 min</option><option value="120">2 min</option><option value="60">1 min</option><option value="30">30 s</option></select>
      <input type="range" id="atPos" min="0" max="1000" value="0" style="width:170px" title="Scroll through the match">
      ${m.combat?`<span class="dim">min targets</span><select id="atMin"><option>1</option><option>2</option><option>3</option><option>5</option><option>8</option></select>
@@ -767,11 +798,15 @@ function viewMatch(v){
      <button class="btn ${MD.atCd?'on':''}" id="atCd" title="Show when each skill was on cooldown (grey) and ready but not used (green)">Cooldowns</button>
      <button class="btn ${MD.atKD?'on':''}" id="atKD" title="Show your kills (green) and deaths (red) as lines across the timeline">Kills/Deaths</button>`:''}</div></header>
     <div class="body"><div id="atReadout" class="dim" style="height:20px;line-height:20px;font-size:12px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Hover the timeline to read every track at that moment · click a bubble for the cast breakdown · click ☠ / ⚔ for a recap</div><div id="atl"></div>
-     <div class="legend"><span><i class="dot" style="background:var(--Maelstrom)"></i><i class="dot" style="background:var(--Adders)"></i><i class="dot" style="background:var(--Flames)"></i>team points</span><span><i class="dot" style="background:var(--gold2)"></i>your Battle High</span>${m.selfShield?.length?'<span><i class="dot" style="background:var(--dh)"></i>your shield (▲ gained)</span>':''}
+     <div class="legend">${RW?`<span><i class="dot" style="background:var(--Falcons)"></i><i class="dot" style="background:var(--Ravens)"></i>core integrity (thin = towers)</span><span>⚑ mercenaries claimed</span><span>◆ mid supplies claimed</span><span><i class="dot" style="background:var(--Falcons)"></i><i class="dot" style="background:var(--Ravens)"></i>mechs out</span>`
+       :`<span><i class="dot" style="background:var(--Maelstrom)"></i><i class="dot" style="background:var(--Adders)"></i><i class="dot" style="background:var(--Flames)"></i>team points</span><span><i class="dot" style="background:var(--gold2)"></i>your Battle High</span>`}${m.selfShield?.length?'<span><i class="dot" style="background:var(--dh)"></i>your shield (▲ gained)</span>':''}
       ${m.combat?`<span><i class="dot" style="background:var(--dmg)"></i>damage dealt / <span class="bad">taken</span> (hits + ticks)</span><span><i class="dot" style="background:var(--heal)"></i>healing yours / received</span><span><i class="dot" style="background:var(--dmg)"></i>one cast — size = total damage incl. ticks, number = players hit</span><span><i class="dot" style="background:var(--dmg);box-shadow:0 0 0 2px var(--gold2)"></i>ring = cast scored a kill</span><span><i class="dot" style="background:var(--dmg);box-shadow:0 0 0 2px #fff"></i>white ring = selected</span><span style="color:var(--tick)">┃ ticks from that cast</span><span style="color:var(--dh)">● ┃ damage reflected by Chiten etc.</span>
       <span><i class="dot" style="background:rgba(160,160,160,.6)"></i>on cooldown</span><span><i class="dot" style="background:rgba(95,184,122,.6)"></i>ready but not used</span>`:''}<span class="bad">┊ ☠ your deaths</span><span class="good">┊ ⚔ your kills</span></div>
      <div id="castDetail"></div></div></section>`:''}
-  <section class="panel"><header><h2>Team Points</h2></header><div class="body" id="teamPts"></div></section>
+  ${RW?`<section class="panel"><header><h2>Teams</h2><span class="dim">end-of-match structures, objectives and mech time</span></header><div class="body" id="teamPts"></div></section>
+   ${m.alliances?.length?`<section class="panel"><header><h2>Your Team's Alliances</h2><span class="dim">soaring stacks and ceruleum come from the game; kills and damage are added up from the scoreboard</span></header><div class="body" id="rwAlli"></div></section>`:''}
+   ${m.flags?.length?`<section class="panel"><div class="body dim">⚠ Some numbers in this match may be off (${m.flags.map(esc).join(', ')}): the game didn't report them reliably.</div></section>`:''}`
+  :`<section class="panel"><header><h2>Team Points</h2></header><div class="body" id="teamPts"></div></section>`}
   <section class="panel"><header><h2>Scoreboard — ${m.players.length} players</h2>
     <div class="flex"><button class="btn ${MD.totals?'on':''}" id="tTot">Team totals</button><button class="btn ${MD.pct?'on':''}" id="tPct">% of team</button>
     <select id="tGroup"><option value="team">Group by team</option><option value="alli">Group by alliance</option><option value="none">No grouping</option></select></div></header>
@@ -779,16 +814,17 @@ function viewMatch(v){
   <div id="combatHost"></div>`;
   if(idx>0)$('#prevM')&&($('#prevM').onclick=()=>openMatch(ALL[idx-1]));
   if(idx<ALL.length-1)$('#nextM')&&($('#nextM').onclick=()=>openMatch(ALL[idx+1]));
-  $('#mJson').onclick=e=>busy(e.target,async()=>{const[full]=await fullMatches([m]);dl(`FL_${m.mapName.replace(/\W/g,'')}_${m.start.slice(0,16).replace(/\D/g,'')}.json`,JSON.stringify(full,null,1),'application/json')});
-  if(m.combat)$('#mCsv').onclick=()=>dl(`FL_combat_${m.start.slice(0,16).replace(/\D/g,'')}.csv`,combatCsv(m),'text/csv');
+  $('#mJson').onclick=e=>busy(e.target,async()=>{const[full]=await fullMatches([m]);dl(`${PFX}_${m.mapName.replace(/\W/g,'')}_${m.start.slice(0,16).replace(/\D/g,'')}.json`,JSON.stringify(full,null,1),'application/json')});
+  if(m.combat)$('#mCsv').onclick=()=>dl(`${PFX}_combat_${m.start.slice(0,16).replace(/\D/g,'')}.csv`,combatCsv(m),'text/csv');
 
+  if(RW)drawRwTeams(m,order);
   // team points table
-  const tp=order.map(t=>({t,...m.teams[t],diff:(m.teams[t]?.killPoints||0)-(m.teams[t]?.deathPointLosses||0)}));
+  else{const tp=order.map(t=>({t,...m.teams[t],diff:(m.teams[t]?.killPoints||0)-(m.teams[t]?.deathPointLosses||0)}));
   const occLabel=m.mapType==="Shatter"?"Ice":m.mapType==="Danshig Naadam"?"Ovoos":m.mapType==="Triumph"?"Triumphs":"Occupations";
   table($('#teamPts'),tp,[{k:'t',label:'Team',l:1,fmt:teamTxt},{k:'placement',label:'Place',fmt:placeTxt},{k:'occupationPoints',label:`From ${occLabel}`,fmt:v=>fmt(v)},
     {k:'targetablePoints',label:'From Ice/Tomeliths',fmt:v=>fmt(v)},{k:'dronePoints',label:'From Drones',fmt:v=>fmt(v)},{k:'killPoints',label:'From Kills',fmt:v=>fmt(v)},
     {k:'deathPointLosses',label:'Lost to Deaths',fmt:v=>v?'−'+fmt(v):'0'},{k:'diff',label:'K/D Point Diff.',fmt:v=>`<span class="${v>=0?'good':'bad'}">${v>0?'+':''}${fmt(v)}</span>`},
-    {k:'totalPoints',label:'Total',fmt:v=>`<b>${fmt(v)}</b>`,def:1}],{csv:false,noscroll:1});
+    {k:'totalPoints',label:'Total',fmt:v=>`<b>${fmt(v)}</b>`,def:1}],{csv:false,noscroll:1});}
 
 
   // scoreboard
@@ -800,6 +836,26 @@ function viewMatch(v){
   else $('#combatHost').innerHTML='<section class="panel"><div class="empty">No personal combat log for this match.</div></section>';
   if(!m.combat)drawAbilityTimeline(m,[],[]);
 }
+function drawRwTeams(m,order){
+  const rows=order.map(t=>{const T=m.teams[t]||{},tt=m._teamTot[t]||{},su=T.supplies||{},mt=T.mechTimeSec||{};
+    return{t,placement:T.placement,core:T.core,tower1:T.tower1,tower2:T.tower2,mercs:T.mercs,tank:su.Gobtank,cer:su.Ceruleum,juice:su.Gobbiejuice,crate:su.Gobcrate,
+      chaser:mt.Chaser,opp:mt.Oppressor,justice:mt.Justice,kills:tt.kills,deaths:tt.deaths,dmg:tt.damageToPCs,dmgOther:tt.damageToOther,ceruleum:tt.ceruleum}});
+  const pctf=v=>v==null?'—':`${v}%`,secs=v=>v?mmss(v):'—',n=v=>v==null?'—':fmt(v);
+  table($('#teamPts'),rows,[{k:'t',label:'Team',l:1,fmt:teamTxt},{k:'placement',label:'Result',fmt:placeTxt},
+    {k:'core',label:'Core',fmt:v=>`<b>${pctf(v)}</b>`,title:'Core integrity left at the end'},{k:'tower1',label:'Tower 1',fmt:pctf},{k:'tower2',label:'Tower 2',fmt:pctf},
+    {k:'mercs',label:'Mercs',fmt:n,title:'Times the mercenaries were claimed'},
+    {k:'tank',label:'Gobtanks',fmt:n},{k:'cer',label:'Main Ceruleum',fmt:n},{k:'juice',label:'Gobbiejuice',fmt:n},{k:'crate',label:'Gobcrates',fmt:n},
+    {k:'chaser',label:'Chaser Time',fmt:secs},{k:'opp',label:'Oppressor Time',fmt:secs},{k:'justice',label:'Justice Time',fmt:secs},
+    {k:'kills',label:'Kills',fmt:n},{k:'deaths',label:'Deaths',fmt:n},{k:'dmg',label:'Dmg to PCs',fmt:kfmt},{k:'dmgOther',label:'Dmg to Other',fmt:kfmt},{k:'ceruleum',label:'Ceruleum',fmt:n,def:1}],
+    {csv:false,sort:'__none'});
+  if($('#rwAlli')){const ar=m.alliances.map(a=>{const ps=m.players.filter(p=>p.team===a.team&&p.alliance===a.alliance);
+      return{...a,name:ALLI[a.alliance]||a.alliance,players:ps.length,you:ps.some(p=>p.isYou),kills:sum(ps,p=>p.kills),deaths:sum(ps,p=>p.deaths),dmg:sum(ps,p=>p.damageToPCs),
+        other:sum(ps,p=>p.damageToOther),cerP:sum(ps,p=>p.ceruleum||0),mech:sum(ps,mechSec)}});
+    table($('#rwAlli'),ar,[{k:'name',label:'Alliance',l:1,fmt:(v,r)=>`${teamTxt(r.team)} ${esc(v)}${r.you?' <span class="pill">yours</span>':''}`},
+      {k:'soaring',label:'Soaring Stacks',fmt:v=>fmt(v),heat:'hi'},{k:'ceruleumGenerated',label:'Ceruleum Gained',fmt:v=>fmt(v),heat:'hi'},{k:'ceruleumConsumed',label:'Ceruleum Used',fmt:v=>fmt(v)},
+      {k:'kills',label:'Kills',heat:'hi'},{k:'deaths',label:'Deaths',heat:'lo'},{k:'dmg',label:'Dmg to PCs',fmt:kfmt,heat:'hi'},{k:'other',label:'Dmg to Other',fmt:kfmt,heat:'hi'},
+      {k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'—'}],{noscroll:1,sort:'name',dir:1,rowClass:r=>r.you?'you':''});}
+}
 function stripPriv(m){const o={};for(const k in m)if(!k.startsWith('_'))o[k]=m[k];return o}
 /* Downloads always contain the whole thing: unpack compressed logs and write them out as plain JSON. */
 async function fullMatches(ms){await Promise.all(ms.map(ensureCombat));
@@ -809,23 +865,26 @@ function drawScoreboard(m,order){
   const grp=MD.group||'team',tt=m._teamTot;
   const isWT=m.mapType==="Triumph";
   const row=p=>{const t=tt[p.team]||{},r={...p,_p:p,name:p.name,ka:p.kills+p.assists,kda:(p.kills+p.assists)/Math.max(1,p.deaths),
-    dmgKA:safeDiv(p.damageToPCs,p.kills+p.assists),dmgLife:p.damageToPCs/(p.deaths+1),occ:isWT?p.claimTimeSec:p.occupations};
+    dmgKA:safeDiv(p.damageToPCs,p.kills+p.assists),dmgLife:p.damageToPCs/(p.deaths+1),occ:isWT?p.claimTimeSec:p.occupations,
+    mech:mechSec(p),chaser:p.mechTimeSec?.Chaser,opp:p.mechTimeSec?.Oppressor,justice:p.mechTimeSec?.Justice};
     if(MD.pct)STATS.forEach(([k])=>r[k]=safeDiv(p[k],t[k]));return r};
   let rows=[];
-  const teamRow=(label,ps,team)=>{const r={name:label,_team:true,team,kills:0,deaths:0,assists:0,damageToPCs:0,damageToOther:0,damageTaken:0,hpRestored:0,special:0,occ:0};
-    ps.forEach(p=>{STATS.forEach(([k])=>r[k]+=p[k]||0);r.special+=p.special||0;r.occ+=isWT?p.claimTimeSec:p.occupations});r.ka=r.kills+r.assists;r.kda=r.ka/Math.max(1,r.deaths);r.dmgKA=safeDiv(r.damageToPCs,r.ka);r.dmgLife=r.damageToPCs/(r.deaths+ps.length);
+  const teamRow=(label,ps,team)=>{const r={name:label,_team:true,team,special:0,occ:0};STATS.forEach(([k])=>r[k]=0);
+    ps.forEach(p=>{STATS.forEach(([k])=>r[k]+=p[k]||0);r.special+=p.special||0;r.occ+=isWT?p.claimTimeSec:p.occupations});r.mech=sum(ps,mechSec);r.ka=r.kills+r.assists;r.kda=r.ka/Math.max(1,r.deaths);r.dmgKA=safeDiv(r.damageToPCs,r.ka);r.dmgLife=r.damageToPCs/(r.deaths+ps.length);
     if(MD.pct)STATS.forEach(([k])=>r[k]=1);return r};
   if(grp==='none')rows=m.players.map(row);
   else for(const t of order){const ps=m.players.filter(p=>p.team===t);
     if(grp==='team'){if(MD.totals)rows.push(teamRow(t,ps,t));rows.push(...ps.map(row))}
-    else for(let a=0;a<3;a++){const pa=ps.filter(p=>p.alliance===a);if(!pa.length)continue;if(MD.totals)rows.push(teamRow(`${t} — Alliance ${ALLI[a]}`,pa,t));rows.push(...pa.map(row))}}
+    else for(let a=0;a<ALLI.length;a++){const pa=ps.filter(p=>p.alliance===a);if(!pa.length)continue;if(MD.totals)rows.push(teamRow(`${t} — Alliance ${ALLI[a]}`,pa,t));rows.push(...pa.map(row))}}
   const nf=k=>(v,r)=>MD.pct&&!r._team?pct(v):(k==='kills'||k==='deaths'||k==='assists'?fmt(v):kfmt(v));
   const cols=[{k:'name',label:'Name',l:1,fmt:(v,r)=>r._team?`<span class="t-${r.team}">■</span> ${esc(v)}`:`<span class="t-${r.team}">●</span> ${esc(v)} <span class="dim">${esc(r.world)}${r.dc?' · '+esc(r.dc):''}</span>`},
     {k:'job',label:'Job',l:1,fmt:v=>esc(v||'')},{k:'alliance',label:'All.',fmt:(v,r)=>r._team?'':ALLI[v]||''},
     ...STATS.map(([k,l])=>({k,label:l.replace('Damage','Dmg'),fmt:nf(k)})),
     {k:'special',label:'Special',fmt:kfmt,title:'Unknown healing-related value from the scoreboard'},
-    {k:'occ',label:isWT?'Claim Time':'Occupations',fmt:v=>isWT?mmss(v):fmt(v)},
-    {k:'maxBattleHigh',label:'Max BH',fmt:v=>v==null?'':v},{k:'kda',label:'KDA',fmt:v=>fmt(v,2)},{k:'dmgKA',label:'Dmg/KA',fmt:kfmt},{k:'dmgLife',label:'Dmg/Life',fmt:kfmt}];
+    {k:'occ',label:isWT?'Claim Time':'Occupations',fmt:v=>isWT?mmss(v):fmt(v),fl:1},
+    {k:'maxBattleHigh',label:'Max BH',fmt:v=>v==null?'':v,fl:1},
+    {k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'',rw:1,title:'Total time piloting a mech'},{k:'chaser',label:'Chaser',fmt:v=>v?mmss(v):'',rw:1},
+    {k:'opp',label:'Oppressor',fmt:v=>v?mmss(v):'',rw:1},{k:'justice',label:'Justice',fmt:v=>v?mmss(v):'',rw:1},{k:'kda',label:'KDA',fmt:v=>fmt(v,2)},{k:'dmgKA',label:'Dmg/KA',fmt:kfmt},{k:'dmgLife',label:'Dmg/Life',fmt:kfmt}];
   // grouping requires fixed order; sorting only within "no grouping"
   if(grp==='none')table($('#sb'),rows,cols,{sort:'damageToPCs',rowClass:r=>r.isYou?'you':''});
   else{const host=$('#sb');table(host,rows,cols,{sort:'__none',dir:1,rowClass:r=>(r.isYou?'you':'')+(r._team?' teamrow':'')});
@@ -951,6 +1010,28 @@ function drawAbilityTimeline(m,casts,deaths){
     const pts=[[w0,valAt(m.battleHigh,w0)],...m.battleHigh.filter(p=>p[0]>w0&&p[0]<=w1)];let d=`M${X(pts[0][0])},${Y(pts[0][1])}`;
     for(let k=1;k<pts.length;k++)d+=`H${X(pts[k][0])}V${Y(pts[k][1])}`;d+=`H${X(w1)}`;
     g+=`<path d="${d}" fill="none" stroke="var(--gold2)" stroke-width="1.8"/>`;tracks.push({name:'bh',top,h:TH});y+=TH+8}
+  // ── Rival Wings tracks: core/tower integrity with merc & mid claims, mechs out ──
+  if(m.structures){const TH=110,top=y,Y=v=>top+TH-v/100*(TH-14);
+    g+=`<rect x="0" y="${top}" width="${W}" height="${TH}" fill="rgba(255,255,255,.015)"/>`+label('Cores & towers',top+16,'integrity %');
+    [0,50,100].forEach(f=>g+=`<line x1="${LW}" x2="${W-8}" y1="${Y(f)}" y2="${Y(f)}" stroke="rgba(255,255,255,.05)"/><text x="${LW-4}" y="${Y(f)+3}" text-anchor="end">${f}%</text>`);
+    const step=(sr,col,wd,op,dash)=>{if(!sr||!sr.length)return;const pts=[[w0,valAt(sr,w0)||(sr[0][0]>w0?100:0)],...sr.filter(p=>p[0]>w0&&p[0]<=w1)];
+      let d=`M${X(pts[0][0])},${Y(pts[0][1])}`;for(let k=1;k<pts.length;k++)d+=`H${X(pts[k][0])}V${Y(pts[k][1])}`;d+=`H${X(w1)}`;
+      g+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${wd}" stroke-opacity="${op}" ${dash?'stroke-dasharray="4 3"':''}/>`};
+    for(const t of TEAMS){const st=m.structures[t]||{};step(st.Tower1,`var(--${t})`,1,.55,1);step(st.Tower2,`var(--${t})`,1,.55,1);step(st.Core,`var(--${t})`,t===m._team?2.6:1.8,1)}
+    (m.mercClaims||[]).filter(c=>c.t>=w0&&c.t<=w1).forEach(c=>g+=`<text x="${X(c.t)}" y="${top+11}" text-anchor="middle" class="t-${c.team}" style="font-size:11px;fill:var(--${c.team})" data-tip="${esc(c.team)} claimed the mercenaries at ${mmss(c.t)}">⚑</text>`);
+    (m.midClaims||[]).filter(c=>c.t>=w0&&c.t<=w1).forEach(c=>g+=`<text x="${X(c.t)}" y="${top+TH-2}" text-anchor="middle" style="font-size:10px;fill:var(--${c.team})" data-tip="${esc(c.team)} claimed ${esc(c.kind||'mid supplies')} at ${mmss(c.t)}">◆</text>`);
+    tracks.push({name:'structures',top,h:TH});y+=TH+8}
+  if(m.mechCounts){const tot=t=>{const mc=m.mechCounts[t]||{},times=[...new Set(MECHS.flatMap(k=>(mc[k]||[]).map(p=>p[0])))].sort((a,b)=>a-b);
+      return times.map(x=>[x,sum(MECHS,k=>valAt(mc[k]||[],x))])};
+    const series=Object.fromEntries(TEAMS.map(t=>[t,tot(t)]));m._mechTot=series;
+    const ymax=Math.max(1,...Object.values(series).flatMap(s=>s.map(p=>p[1])));
+    if(Object.values(series).some(s=>s.length)){const TH=60,top=y,Y=v=>top+TH-v/ymax*(TH-8);
+      g+=`<rect x="0" y="${top}" width="${W}" height="${TH}" fill="rgba(255,255,255,.015)"/>`+label('Mechs out',top+16,'per team');
+      g+=`<text x="${LW-4}" y="${Y(ymax)+3}" text-anchor="end">${ymax}</text><text x="${LW-4}" y="${Y(0)+3}" text-anchor="end">0</text>`;
+      for(const t of TEAMS){const sr=series[t];if(!sr.length)continue;const pts=[[w0,valAt(sr,w0)],...sr.filter(p=>p[0]>w0&&p[0]<=w1)];
+        let d=`M${X(pts[0][0])},${Y(pts[0][1])}`;for(let k=1;k<pts.length;k++)d+=`H${X(pts[k][0])}V${Y(pts[k][1])}`;d+=`H${X(w1)}`;
+        g+=`<path d="${d}" fill="none" stroke="var(--${t})" stroke-width="${t===m._team?2.2:1.5}"/>`}
+      tracks.push({name:'mechs',top,h:TH});y+=TH+8}}
   // ── track: your shield ──
   if(m.selfShield&&m.selfShield.length){const TH=56,top=y,ymax=Math.max(1,...m.selfShield.map(p=>p[1]));const Y=v=>top+TH-v/ymax*(TH-6);
     g+=`<rect x="0" y="${top}" width="${W}" height="${TH}" fill="rgba(255,255,255,.015)"/>`+label('Your shield',top+16,'gained ▲ / used up');
@@ -1023,6 +1104,8 @@ function drawAbilityTimeline(m,casts,deaths){
     const t=T(x);xh.setAttribute('x1',x);xh.setAttribute('x2',x);xh.setAttribute('visibility','visible');const parts=[`<b style="color:var(--text)">${mmss(t)}</b>`];
     if(m.teamPoints)parts.push(TEAMS.filter(k=>m.teamPoints[k]).map(k=>`<span class="t-${k}">${k}</span> ${fmt(valAt(m.teamPoints[k],t))}`).join(' · '));
     if(m.battleHigh?.length)parts.push(`BH ${fmt(valAt(m.battleHigh,t))}`);
+    if(m.structures)parts.push(TEAMS.filter(k=>m.structures[k]?.Core).map(k=>`<span class="t-${k}">${k}</span> core ${fmt(valAt(m.structures[k].Core,t))}%`).join(' · '));
+    if(m._mechTot)parts.push('mechs '+TEAMS.map(k=>`<span class="t-${k}">${fmt(valAt(m._mechTot[k]||[],t))}</span>`).join(' v '));
     if(m.selfShield?.length)parts.push(`<span style="color:var(--dh)">shield ${fmt(valAt(m.selfShield,t))}</span>`);
     if(B){const k=Math.floor((t-w0)/B);parts.push(`<span class="dmg">dealt ${kfmt(bo[k]||0)}</span> / <span class="bad">taken ${kfmt(bi[k]||0)}</span> (${mmss(w0+k*B)}–${mmss(w0+(k+1)*B)})`)}
     if(hb.length){const k=Math.floor((t-w0)/B);if(hb[k]||hr[k])parts.push(`<span class="heal">healed ${kfmt(hb[k]||0)}${hr[k]?` / received ${kfmt(hr[k])}`:''}</span>`)}
@@ -1227,15 +1310,18 @@ $('#btnCombatCsv').onclick=e=>busy(e.target,async()=>{const ms=VIEW==='match'&&S
   const rows=[csvRow(h)];let n=0;
   for(const m of ms)for(const c of m.combat||[]){n++;rows.push(csvRow([m.id,m.start,m.mapName,c.t,c.dir,c.kind,c.name,c.other,c.otherJob,c.otherTeam,c.dmg||0,c.shield||0,c.heal||0,c.mpDrain||0,!!c.crit,!!c.dh,!!c.blocked,!!c.parried,!!c.miss,!!c.invuln,!!c.kb,!!c.pet,c.x??'',c.z??'']))}
   if(!n){alert('No combat logs in the selected matches.');return}
-  dl(`flstats_combatlog_${ms.length}matches.csv`,rows.join("\n"),'text/csv')});
+  dl(`${PFX}_combatlog_${ms.length}matches.csv`,rows.join("\n"),'text/csv')});
 $('#btnCsv').onclick=()=>{const ms=VIEW==='match'&&SEL?[SEL]:filtered();
   const h=["match_id","start","map","mode","duration_s","team","team_placement","team_points","player","world","job","alliance","is_you","kills","deaths","assists","damage_dealt","damage_to_pcs","damage_to_other","damage_taken","hp_restored","special","occupations","claim_time_s","max_battle_high"];
   const rows=[csvRow(h)];ms.forEach(m=>m.players.forEach(p=>{const t=m.teams[p.team]||{};rows.push(csvRow([m.id,m.start,m.mapName,m.mapType,m.durationSec,p.team,t.placement!=null?t.placement+1:'',t.totalPoints,p.name,p.world,p.job,ALLI[p.alliance],p.isYou,p.kills,p.deaths,p.assists,p.damageDealt,p.damageToPCs,p.damageToOther,p.damageTaken,p.hpRestored,p.special,p.occupations,p.claimTimeSec,p.maxBattleHigh??'']))}));
-  dl(`flstats_scoreboards_${ms.length}matches.csv`,rows.join("\n"),'text/csv')};
+  if(RW){rows.length=0;rows.push(csvRow(["match_id","start","map","duration_s","team","won","player","world","job","alliance","is_you","kills","deaths","assists","damage_dealt","damage_to_pcs","damage_to_other","damage_taken","hp_restored","ceruleum","chaser_s","oppressor_s","justice_s"]));
+    ms.forEach(m=>m.players.forEach(p=>{const mt=p.mechTimeSec||{};rows.push(csvRow([m.id,m.start,m.mapName,m.durationSec,p.team,m.winner?m.winner===p.team:'',p.name,p.world,p.job,ALLI[p.alliance],p.isYou,p.kills,p.deaths,p.assists,p.damageDealt,p.damageToPCs,p.damageToOther,p.damageTaken,p.hpRestored,p.ceruleum??'',mt.Chaser??'',mt.Oppressor??'',mt.Justice??'']))}))}
+  dl(`${PFX}_scoreboards_${ms.length}matches.csv`,rows.join("\n"),'text/csv')};
 $('#mergeFile').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;const text=await f.text();let rep=null;
   try{if(f.name.endsWith('.json'))rep=JSON.parse(text);else{const doc=new DOMParser().parseFromString(text,'text/html');rep=JSON.parse(doc.getElementById('report-data').textContent)}}catch(err){alert('Could not read that file: '+err.message);return}
   if(!rep?.matches){alert('That file is not an FLStats Plus export.');return}
+  if((rep.game==='rw')!==RW){alert(`That file is a ${rep.game==='rw'?'Rival Wings':'Frontline'} export and this is a ${GAME} report, so they can't be merged.`);return}
   const have=new Map(ALL.map(m=>[m._key,m]));let added=0,enriched=0;
   for(const raw of rep.matches){const m=prep(raw),ex=have.get(m._key);
     if(!ex){ALL.push(m);have.set(m._key,m);added++;continue}
@@ -1247,7 +1333,7 @@ $('#mergeFile').onchange=async e=>{
 };
 
 /* ═══════════════════════════ boot ═══════════════════════════ */
-$('#subtitle').textContent=`${ALL.length} Frontline match${ALL.length===1?'':'es'}${ALL.length?` · ${dt(ALL[0]._t)} → ${dt(ALL[ALL.length-1]._t)}`:''}`;
+$('#subtitle').textContent=`${ALL.length} ${GAME} match${ALL.length===1?'':'es'}${ALL.length?` · ${dt(ALL[0]._t)} → ${dt(ALL[ALL.length-1]._t)}`:''}`;
 $('#footer').textContent=`${R.plugin||'FLStats Plus'} · generated ${dt(R.generated)} · self-contained report, works offline · based on PvP Tracker (PvpStats) by SaMo`;
 if(R.mode==="match")SEL=ALL[ALL.length-1];
 // optional: open a given match (and cast) on load — {"open":{"match":"<id>|latest","castT":303}}

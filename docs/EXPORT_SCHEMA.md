@@ -71,3 +71,19 @@ This one format is used by the HTML report (embedded in `<script id="report-data
 `shieldGained`, `shieldAbsorbedOnYou`, `shieldExpired`: your shield totals. `shieldSources`: `[{source, times, total, biggest}]`. `reflected`, `reflectHits`, `reflectKills`: damage your statuses (e.g. Chiten) sent back.
 `topCasts`: your 15 biggest casts by `total`: `t`, `id`, `name`, `targets`, `damage` (direct), `ticks`, `tickDamage`, `tickHeal`, `lastTickT`, `total` (direct + ticks), `heal`, `crits`, `kills`, `x`, `z`, `hits[]` (`other`, `job`, `team`, `dmg`, `ticks`, `tickDmg`, `tickHeal`, `heal`, `crit`, `dh`, `kb`).
 Rows in `dealt` also carry `casts`, `maxTargets`, `bestCast` (direct + ticks) and `tickDamage`.
+
+
+## Rival Wings
+
+Rival Wings exports use the same layout with `"game": "rw"` on the report (Frontline reports have `"game": "fl"`).
+Files are named `RW_…` (Frontline: `FL_…`) and go to the same export folder.
+
+Extra match fields: `winner`, `flyingHighSec`, `flags` (numbers the game reported unreliably), `alliances`
+(your team's alliances A–F: `soaring`, `ceruleumGenerated`, `ceruleumConsumed`), `structures` (team → Core/Tower1/Tower2 →
+`[[seconds, integrity %]]`), `mechCounts` (team → Chaser/Oppressor/Justice → `[[seconds, count]]`), `mercClaims` and
+`midClaims` (`{t, team, kind}`).
+
+Extra team fields: `core`, `tower1`, `tower2`, `mercs`, `supplies` (Gobtank/Ceruleum/Gobbiejuice/Gobcrate), `mechTimeSec`.
+`placement` is 0 for the winner and 1 for the loser.
+
+Extra player fields: `ceruleum`, `mechTimeSec` (mech → seconds piloted).

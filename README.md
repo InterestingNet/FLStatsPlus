@@ -173,3 +173,9 @@ This first version was written without access to a compiler or the game, so chec
 ## Credits
 
 Based on PvP Tracker (PvpStats) by SaMo. See `NOTICE.md`. The original README is in `docs/PvpStats_README.md`.
+
+### Rival Wings
+
+Rival Wings matches get the same reports: `/flpexport rw` (last match), `/flpexport rw all`, `/flpexport rw json`,
+`/flpexport rw csv`, or the export buttons in the Rival Wings tracker and match windows. Rival Wings files start with `RW_`,
+Frontline files with `FL_`, both in the same export folder.
