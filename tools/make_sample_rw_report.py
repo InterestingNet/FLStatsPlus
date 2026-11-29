@@ -102,19 +102,20 @@ def convert(m, rnd):
                 tid += 1
                 label = None if (t == winner and s_ == "Tower 2") else f"{t} {s_}"
                 for mi in range(mins):
-                    for src, scale in (("foot", 1.0), ("mech", 2.2), ("npc", .5)):
+                    for src, scale in (("foot", 1.0), ("mech", 2.2), ("mech", 1.5), ("cannon", .3), ("npc", .5)):
                         if rnd.random() < .35:
                             dmg = int(rnd.uniform(5000, 40000) * scale)
-                            nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, minute=mi, damage=dmg, hits=rnd.randint(2, 30)))
+                            mach = rnd.choice(["Oppressor", "Oppressor", "Justice", "Chaser"]) if src == "mech" else None
+                            nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, machina=mach, minute=mi, damage=dmg, hits=rnd.randint(2, 30)))
                             if t != my_rw and src != "npc" and rnd.random() < .3:
-                                nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, you=True, minute=mi,
+                                nearby.append(dict(id=tid, name=name, maxHp=maxhp, structure=label, source=src, machina=mach, you=True, minute=mi,
                                                    damage=int(dmg * .3), hits=rnd.randint(1, 6)))
                                 m["combat"].append(dict(t=round(mi * 60 + rnd.uniform(0, 59), 1), dir="out", kind="action", id=29999,
-                                                        name="Double Rocket Punch" if src == "mech" else "Blast Charge", other=name, otherPlayer=False,
+                                                        name=({"Oppressor": "3000-tonze Missile", "Justice": "Double Rocket Punch", "Chaser": "Spin Crusher"}.get(mach) if src == "mech" else "Cannonfire" if src == "cannon" else "Blast Charge"), other=name, otherPlayer=False,
                                                         dmg=int(dmg * .3), mech=True if src == "mech" else None))
         for mi in range(mins):
             if rnd.random() < .5:
-                nearby.append(dict(id=9000 + mi, name="Goblin Mercenary", maxHp=80000, source="foot", minute=mi, damage=rnd.randint(5000, 60000), hits=rnd.randint(3, 20)))
+                nearby.append(dict(id=9000 + mi, name=rnd.choice(["Wind-up Viking", "Wind-up Magus", "Goblin Mercenary"]), maxHp=80000, source="foot", minute=mi, damage=rnd.randint(5000, 60000), hits=rnd.randint(3, 20)))
         m["nearbyNpc"] = nearby
         m["combat"].sort(key=lambda c: c["t"])
     team_of = {f'{p["name"]} {p["world"]}': p["team"] for p in m["players"]}

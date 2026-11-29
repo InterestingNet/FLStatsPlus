@@ -699,12 +699,15 @@ function viewCombat(v,ms){
   if($('#cSD')){const rows=withLog.flatMap(m=>structTargets(m).filter(x=>x.isStruct).map(x=>({...x,kind:/core/i.test(x.structure||x.name)?'Core':'Tower'})));
     const S=k=>sum(rows,x=>x[k]);
     $('#cSD').innerHTML=[["Your damage to structures",kfmt(S('you')),`${kfmt(S('youFoot'))} on foot · ${kfmt(S('youMech'))} in mechs`],["Seen near you",kfmt(S('seen'))],
-      ["By players on foot",pct(safeDiv(S('foot'),S('seen')))],["By players in mechs",pct(safeDiv(S('mech'),S('seen')))],["By minions & NPCs",pct(safeDiv(S('npc'),S('seen')))]]
+      ["By players on foot",pct(safeDiv(S('foot'),S('seen')))],["By machina",pct(safeDiv(S('mech'),S('seen'))),`Oppressor ${pct(safeDiv(S('opp'),S('seen')))} · Brute Justice ${pct(safeDiv(S('justice'),S('seen')))} · Cruise Chaser ${pct(safeDiv(S('chaser'),S('seen')))}`],
+      ...(S('cannon')?[["By Steam Cannons",pct(safeDiv(S('cannon'),S('seen')))]]:[]),["By mammets & NPCs",pct(safeDiv(S('npc'),S('seen')))]]
       .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`).join('');
-    const by={};rows.forEach(x=>{const o=(by[x.kind]??={kind:x.kind,seen:0,foot:0,mech:0,npc:0,youFoot:0,youMech:0});for(const k of ['seen','foot','mech','npc','youFoot','youMech'])o[k]+=x[k]});
+    const KS=['seen','foot','mech','opp','justice','chaser','cannon','npc','youFoot','youMech'];
+    const by={};rows.forEach(x=>{const o=(by[x.kind]??=Object.fromEntries([['kind',x.kind],...KS.map(k=>[k,0])]));for(const k of KS)o[k]+=x[k]||0});
     const sh=k=>(v,r)=>v?`${kfmt(v)} <span class="dim">${pct(safeDiv(v,r.seen),0)}</span>`:'';
     table($('#cSDtbl'),Object.values(by),[{k:'kind',label:'Structure',l:1},{k:'seen',label:'Seen Near You',def:1,fmt:kfmt},{k:'foot',label:'Players on Foot',fmt:sh('foot')},
-      {k:'mech',label:'Players in Mechs',fmt:sh('mech')},{k:'npc',label:'Minions & NPCs',fmt:sh('npc')},{k:'youFoot',label:'You on Foot',fmt:kfmt},{k:'youMech',label:'You in Mechs',fmt:kfmt}],{noscroll:1});}
+      {k:'opp',label:'Oppressor',fmt:sh('opp')},{k:'justice',label:'Brute Justice',fmt:sh('justice')},{k:'chaser',label:'Cruise Chaser',fmt:sh('chaser')},
+      ...(S('cannon')?[{k:'cannon',label:'Steam Cannons',fmt:sh('cannon')}]:[]),{k:'npc',label:'Mammets & NPCs',fmt:sh('npc')},{k:'youFoot',label:'You on Foot',fmt:kfmt},{k:'youMech',label:'You in Mechs',fmt:kfmt}],{noscroll:1});}
   (async()=>{const list=withLog.filter(m=>m.combat||m.combatGz);let done=0;
     for(const m of list){if(!m.combat){await ensureCombat(m);done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
@@ -870,11 +873,16 @@ function drawRwTeams(m,order){
 }
 /* Rival Wings: damage on towers/cores (and other non-players) seen near you, by source. */
 const isStructName=n=>/tower|core/i.test(n||'');
+// machina actions (Hidden Gorge guide) → machina
+const MACHINA_ACTIONS={"Spin Crusher":"Cruise Chaser","Laser X Sword":"Cruise Chaser","Optical Sight":"Cruise Chaser","Steam Release":"Oppressor","3000-tonze Missile":"Oppressor",
+  "Flarethrower":"Brute Justice","Double Rocket Punch":"Brute Justice","Mega Beam":"Brute Justice","Cannonfire":"Steam Cannon"};
+const MACH_KEY={Chaser:'chaser',Oppressor:'opp',Justice:'justice'};
 function structTargets(m){
   const o={};
-  for(const b of m.nearbyNpc||[]){const x=(o[b.id]??={id:b.id,name:b.name,maxHp:b.maxHp,structure:b.structure,foot:0,mech:0,npc:0,youFoot:0,youMech:0,hits:0});
-    x[b.source]+=b.damage;if(b.you)x[b.source==='mech'?'youMech':'youFoot']+=b.damage;x.hits+=b.hits;if(b.structure)x.structure=b.structure}
-  return Object.values(o).map(x=>{x.seen=x.foot+x.mech+x.npc;x.you=x.youFoot+x.youMech;x.isStruct=!!x.structure||isStructName(x.name);
+  for(const b of m.nearbyNpc||[]){const x=(o[b.id]??={id:b.id,name:b.name,maxHp:b.maxHp,structure:b.structure,foot:0,mech:0,cannon:0,npc:0,chaser:0,opp:0,justice:0,mechOther:0,youFoot:0,youMech:0,youCannon:0,hits:0});
+    x[b.source]=(x[b.source]||0)+b.damage;if(b.source==='mech')x[MACH_KEY[b.machina]||'mechOther']+=b.damage;
+    if(b.you)x[b.source==='mech'?'youMech':b.source==='cannon'?'youCannon':'youFoot']+=b.damage;x.hits+=b.hits;if(b.structure)x.structure=b.structure}
+  return Object.values(o).map(x=>{x.seen=x.foot+x.mech+x.cannon+x.npc;x.you=x.youFoot+x.youMech+x.youCannon;x.isStruct=!!x.structure||isStructName(x.name);
     if(x.structure){const[team,...rest]=x.structure.split(' '),k=rest.join('').toLowerCase(),end=m.teams[team]?.[k];
       if(end!=null){x.lost=(100-end)/100;x.hpLost=x.maxHp?x.maxHp*x.lost:null;x.cover=x.hpLost?Math.min(1,x.seen/x.hpLost):null}}
     return x});
@@ -886,7 +894,8 @@ function drawStructureDamage(m){
   const S=k=>sum(st,x=>x[k]);
   $('#sdTiles').innerHTML=[["Your damage to structures",kfmt(S('you')),`${kfmt(S('youFoot'))} on foot · ${kfmt(S('youMech'))} in mechs`],
     ["Structure damage seen near you",kfmt(S('seen')),`${st.length} structure${st.length===1?'':'s'}`],["By players on foot",kfmt(S('foot')),pct(safeDiv(S('foot'),S('seen')))],
-    ["By players in mechs",kfmt(S('mech')),pct(safeDiv(S('mech'),S('seen')))],["By minions & NPCs",kfmt(S('npc')),pct(safeDiv(S('npc'),S('seen')))]]
+    ["By machina",kfmt(S('mech')),`${pct(safeDiv(S('mech'),S('seen')))} · Oppressor ${kfmt(S('opp'))} · Brute Justice ${kfmt(S('justice'))} · Cruise Chaser ${kfmt(S('chaser'))}`],
+    ...(S('cannon')?[["By Steam Cannons",kfmt(S('cannon')),pct(safeDiv(S('cannon'),S('seen')))]]:[]),["By mammets & NPCs",kfmt(S('npc')),pct(safeDiv(S('npc'),S('seen')))]]
     .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`).join('');
   const share=k=>(v,r)=>v?`${kfmt(v)} <span class="dim">${pct(safeDiv(v,r.seen),0)}</span>`:'';
   table($('#sdTbl'),rows,[{k:'label',label:'Target',l:1,fmt:(v,r)=>r.structure?`<b>${esc(r.structure)}</b> <span class="dim">${esc(r.name)}</span>`:`${esc(r.name)}${r.isStruct?' <span class="dim" title="Couldn\'t tell which team\'s structure this was">(which one?)</span>':''}`},
@@ -894,13 +903,18 @@ function drawStructureDamage(m){
     {k:'hpLost',label:'HP Lost',fmt:v=>v==null?'':kfmt(v),title:'Integrity lost × max HP'},
     {k:'seen',label:'Seen Near You',def:1,fmt:v=>`<b>${kfmt(v)}</b>`,title:'Damage on it that your game was sent'},
     {k:'cover',label:'Coverage',fmt:v=>v==null?'':pct(v,0)+bar(v,1,'var(--gold)'),title:'Seen near you ÷ HP lost: how much of what happened to it you could see'},
-    {k:'foot',label:'Players on Foot',fmt:share('foot'),title:'Includes you and pets'},{k:'mech',label:'Players in Mechs',fmt:share('mech'),title:'Includes you'},{k:'npc',label:'Minions & NPCs',fmt:share('npc')},
-    {k:'youFoot',label:'You on Foot',fmt:v=>v?kfmt(v):''},{k:'youMech',label:'You in Mechs',fmt:v=>v?kfmt(v):''},{k:'hits',label:'Hits'}].map(c=>c.k==='label'?{...c,k:'name'}:c),{noscroll:1});
+    {k:'foot',label:'Players on Foot',fmt:share('foot'),title:'Includes you and pets'},
+    {k:'opp',label:'Oppressor',fmt:share('opp'),title:'Players piloting an Oppressor (includes you)'},{k:'justice',label:'Brute Justice',fmt:share('justice'),title:'Players piloting a Brute Justice (includes you)'},
+    {k:'chaser',label:'Cruise Chaser',fmt:share('chaser'),title:'Players piloting a Cruise Chaser (includes you)'},
+    ...(sum(rows,x=>x.mechOther)?[{k:'mechOther',label:'Mech (other)',fmt:share('mechOther'),title:'In a mech, but the action wasn\'t one we recognise'}]:[]),
+    ...(sum(rows,x=>x.cannon)?[{k:'cannon',label:'Steam Cannons',fmt:share('cannon')}]:[]),
+    {k:'npc',label:'Mammets & NPCs',fmt:share('npc'),title:'Mammets, gobtanks, goblin mercenaries and other non-players'},
+    {k:'youFoot',label:'You on Foot',fmt:v=>v?kfmt(v):''},{k:'youMech',label:'You in Mechs',fmt:v=>v?kfmt(v):''},{k:'hits',label:'Hits'}].map(c=>c.k==='label'?{...c,k:'name'}:c));
   if(!rows.length)$('#sdTbl').innerHTML='<div class="empty">No damage on structures was seen near you.</div>';
   const names=new Set(st.map(x=>x.name)),C=m.combat||[];
   const mine=C.filter(c=>c.dir==='out'&&c.dmg&&!c.otherPlayer&&names.has(c.other));
-  const g={};mine.forEach(c=>{const k=c.name+(c.mech?'|m':'');const x=(g[k]??={name:c.name,mech:!!c.mech,hits:0,damage:0,best:0,crits:0});x.hits++;x.damage+=c.dmg;x.best=Math.max(x.best,c.dmg);if(c.crit)x.crits++});
-  table($('#sdSkills'),Object.values(g),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>`${esc(v)}${r.mech?' <span class="pill">mech</span>':''}`},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:v=>fmt(v)},
+  const g={};mine.forEach(c=>{const mach=MACHINA_ACTIONS[c.name]||(c.mech?'mech':''),k=c.name+'|'+mach;const x=(g[k]??={name:c.name,mech:mach,hits:0,damage:0,best:0,crits:0});x.hits++;x.damage+=c.dmg;x.best=Math.max(x.best,c.dmg);if(c.crit)x.crits++});
+  table($('#sdSkills'),Object.values(g),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>`${esc(v)}${r.mech?` <span class="pill">${esc(r.mech)}</span>`:''}`},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:v=>fmt(v)},
     {k:'best',label:'Biggest Hit',fmt:kfmt},{k:'crits',label:'Crits'}],{noscroll:1});
   if(!mine.length)$('#sdSkills').innerHTML=`<div class="empty">${C.length?'You didn\'t hit a structure this match.':'Needs the combat log.'}</div>`;
 }

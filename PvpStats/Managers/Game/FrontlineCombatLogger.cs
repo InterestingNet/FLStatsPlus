@@ -75,7 +75,25 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
     private List<NpcDamageBucket>? _npcSink;
     private List<NpcHpSample>? _npcHpSink;
     private DateTime _npcStart;
-    private readonly Dictionary<(uint Target, NpcDamageSource Source, int Minute), NpcDamageBucket> _npcBuckets = [];
+    private readonly Dictionary<(uint Target, NpcDamageSource Source, string Machina, int Minute), NpcDamageBucket> _npcBuckets = [];
+
+    // Rival Wings machina actions (Lodestone / Hidden Gorge guide) → which machina fired them
+    private static readonly Dictionary<string, string> MachinaActions = new(StringComparer.OrdinalIgnoreCase) {
+        ["Spin Crusher"] = "Chaser", ["Laser X Sword"] = "Chaser", ["Optical Sight"] = "Chaser",
+        ["Steam Release"] = "Oppressor", ["3000-tonze Missile"] = "Oppressor",
+        ["Flarethrower"] = "Justice", ["Double Rocket Punch"] = "Justice", ["Mega Beam"] = "Justice",
+        ["Cannonfire"] = "Cannon",
+    };
+    private readonly Dictionary<uint, string> _machinaOf = [];
+
+    /// <summary>"Chaser", "Oppressor", "Justice", "Cannon" or "" for a normal action.</summary>
+    private string MachinaOf(uint actionId) {
+        if(!_machinaOf.TryGetValue(actionId, out var m)) {
+            m = MachinaActions.GetValueOrDefault(ActionInfo(actionId).Name) ?? "";
+            _machinaOf[actionId] = m;
+        }
+        return m;
+    }
     private sealed record NpcInfo(uint NameId, string Name, uint MaxHp);
     // entity id → NPC info, or null for players / pets / anything we don't track
     private readonly Dictionary<uint, NpcInfo?> _npcInfo = [];
@@ -180,6 +198,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
     private void TrackNpcHits(bool casterIsSelf, Character* casterPtr, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targetIds) {
         NpcDamageSource? source = null;
+        string machina = "";
         for(var i = 0; i < header->NumTargets; i++) {
             var targetId = (uint)(targetIds[i] & uint.MaxValue);
             if(!_npcInfo.TryGetValue(targetId, out var info)) {
@@ -199,13 +218,16 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
                 dmg += amount;
             }
             if(dmg == 0) continue;
-            source ??= CasterSource(casterIsSelf, casterPtr);
+            if(source == null) {
+                machina = MachinaOf(header->SpellId);
+                source = CasterSource(casterIsSelf, casterPtr, machina);
+            }
             int minute = (int)((DateTime.UtcNow - _npcStart).TotalMinutes);
-            var key = (targetId, source.Value, minute);
+            var key = (targetId, source.Value, machina, minute);
             lock(_lock) {
                 if(_npcSink == null) return;
                 if(!_npcBuckets.TryGetValue(key, out var b)) {
-                    b = new NpcDamageBucket { TargetId = targetId, TargetNameId = info.NameId, TargetName = info.Name, TargetMaxHp = info.MaxHp, Source = source.Value, Minute = minute };
+                    b = new NpcDamageBucket { TargetId = targetId, TargetNameId = info.NameId, TargetName = info.Name, TargetMaxHp = info.MaxHp, Source = source.Value, Machina = machina, Minute = minute };
                     _npcBuckets[key] = b;
                     _npcSink.Add(b);
                 }
@@ -215,14 +237,19 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
         }
     }
 
-    private static NpcDamageSource CasterSource(bool casterIsSelf, Character* casterPtr) {
-        if(casterPtr == null) return casterIsSelf ? NpcDamageSource.YouOnFoot : NpcDamageSource.Npc;
+    private static NpcDamageSource CasterSource(bool casterIsSelf, Character* casterPtr, string machina) {
+        bool cannon = machina == "Cannon";
+        if(casterPtr == null) {
+            if(cannon) return casterIsSelf ? NpcDamageSource.YouCannon : NpcDamageSource.PlayerCannon;
+            return casterIsSelf ? NpcDamageSource.YouOnFoot : NpcDamageSource.Npc;
+        }
         var go = (CSGameObject*)casterPtr;
         bool player = go->ObjectKind == FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Pc;
         // a player's pet counts as that player on foot
         bool pet = !player && go->OwnerId != 0xE0000000 && go->OwnerId != 0;
-        // piloting a mech changes the player's model
-        bool mech = player && casterPtr->ModelContainer.ModelCharaId != 0;
+        if(cannon && (player || casterIsSelf)) return casterIsSelf ? NpcDamageSource.YouCannon : NpcDamageSource.PlayerCannon;
+        // a machina action says which mech; otherwise piloting a mech shows as a changed model
+        bool mech = (player || casterIsSelf) && (machina.Length > 0 || casterPtr->ModelContainer.ModelCharaId != 0);
         if(casterIsSelf) return mech ? NpcDamageSource.YouInMech : NpcDamageSource.YouOnFoot;
         if(player) return mech ? NpcDamageSource.PlayerInMech : NpcDamageSource.PlayerOnFoot;
         return pet ? NpcDamageSource.PlayerOnFoot : NpcDamageSource.Npc;
@@ -382,7 +409,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             uint actionId = header->SpellId;
             var info = ActionInfo(actionId);
 
-            bool inMech = casterIsSelf && _npcSink != null && SelfInMech();
+            bool inMech = casterIsSelf && _npcSink != null && (MachinaOf(header->SpellId) is "Chaser" or "Oppressor" or "Justice" || SelfInMech());
             for(var i = 0; i < header->NumTargets; i++) {
                 var targetId = (uint)(targetIds[i] & uint.MaxValue);
                 bool targetIsSelf = targetId == local;

@@ -9,6 +9,9 @@ public enum NpcDamageSource : byte {
     Npc = 2,
     YouOnFoot = 3,
     YouInMech = 4,
+    /// <summary>a player firing a Steam Cannon</summary>
+    PlayerCannon = 5,
+    YouCannon = 6,
 }
 
 /// <summary>
@@ -21,6 +24,8 @@ public class NpcDamageBucket {
     public string TargetName { get; set; } = "";
     public uint TargetMaxHp { get; set; }
     public NpcDamageSource Source { get; set; }
+    /// <summary>Chaser, Oppressor, Justice or Cannon when the hit came from one (by its action); empty otherwise.</summary>
+    public string Machina { get; set; } = "";
     public int Minute { get; set; }
     public long Damage { get; set; }
     public int Hits { get; set; }

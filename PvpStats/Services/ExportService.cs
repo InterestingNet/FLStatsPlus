@@ -309,8 +309,12 @@ internal class ExportService {
                 var structureOf = MatchStructures(hp, tl.StructureHealths);
                 dto.NearbyNpc = buckets.Select(b => new NpcHitDto {
                     Id = b.TargetId, Name = b.TargetName, MaxHp = b.TargetMaxHp, Structure = structureOf.GetValueOrDefault(b.TargetId),
-                    Source = b.Source switch { NpcDamageSource.PlayerInMech or NpcDamageSource.YouInMech => "mech", NpcDamageSource.Npc => "npc", _ => "foot" },
-                    You = b.Source is NpcDamageSource.YouOnFoot or NpcDamageSource.YouInMech ? true : null,
+                    Source = b.Source switch {
+                        NpcDamageSource.PlayerInMech or NpcDamageSource.YouInMech => "mech",
+                        NpcDamageSource.PlayerCannon or NpcDamageSource.YouCannon => "cannon",
+                        NpcDamageSource.Npc => "npc", _ => "foot" },
+                    Machina = b.Machina is "Chaser" or "Oppressor" or "Justice" ? b.Machina : null,
+                    You = b.Source is NpcDamageSource.YouOnFoot or NpcDamageSource.YouInMech or NpcDamageSource.YouCannon ? true : null,
                     Minute = b.Minute, Damage = b.Damage, Hits = b.Hits,
                 }).ToList();
             }
@@ -900,8 +904,10 @@ internal class ExportService {
         public uint MaxHp { get; set; }
         /// <summary>e.g. "Ravens Tower 1" when the target was matched to a structure by its HP</summary>
         public string? Structure { get; set; }
-        /// <summary>foot, mech or npc</summary>
+        /// <summary>foot, mech, cannon or npc</summary>
         public string Source { get; set; } = "";
+        /// <summary>Chaser / Oppressor / Justice for mech hits recognised by their action</summary>
+        public string? Machina { get; set; }
         public bool? You { get; set; }
         public int Minute { get; set; }
         public long Damage { get; set; }
