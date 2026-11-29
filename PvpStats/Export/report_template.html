@@ -123,6 +123,10 @@ const TEAMS=RW?["Falcons","Ravens"]:["Maelstrom","Adders","Flames"];
 const ALLI=RW?["A","B","C","D","E","F"]:["A","B","C"];
 const STATS=[["kills","Kills"],["deaths","Deaths"],["assists","Assists"],["damageToPCs","Damage to PCs"],["damageToOther","Damage to Other"],["damageTaken","Damage Taken"],["hpRestored","HP Restored"],...(RW?[["ceruleum","Ceruleum"]]:[])];
 const MECHS=["Chaser","Oppressor","Justice"];
+/* Battle High (Lodestone): I 20–39, II 40–59, III 60–79, IV 80–99, V 100 → +10% … +50% damage dealt and healing potency */
+const BH_ROMAN=["","I","II","III","IV","V"];
+const bhTierTxt=t=>t?`${BH_ROMAN[t]||t} <span class="dim">+${t*10}%</span>`:'—';
+const bhTierOf=pts=>Math.min(5,Math.floor((pts||0)/20));
 const mechSec=p=>p&&p.mechTimeSec?sum(MECHS,k=>p.mechTimeSec[k]||0):0;
 document.title=`FLStats Plus — ${GAME} Report`;
 /* Rival Wings has a winner and a loser instead of 1st/2nd/3rd: swap the wording everywhere. */
@@ -335,7 +339,7 @@ function viewMatches(v,ms){
     {k:'job',label:'Job',l:1},{k:'team',label:'Team',l:1,fmt:teamTxt},{k:'place',label:'Result',fmt:placeTxt},
     {k:'pts',label:'Team Pts',fmt:v=>fmt(v),fl:1},{k:'core',label:'Your Core',fmt:v=>v==null?'—':v+'%',rw:1,title:'Your core integrity at the end'},{k:'dur',label:'Duration',fmt:mmss},
     {k:'k',label:'K'},{k:'d',label:'D'},{k:'a',label:'A'},{k:'dmg',label:'Dmg to PCs',fmt:kfmt},{k:'hp',label:'HP Rest.',fmt:kfmt},
-    {k:'bh',label:'Max BH',fmt:v=>v==null?'—':v,fl:1},{k:'wm',label:'Wolf Marks',fmt:v=>fmt(v),fl:1},
+    {k:'bh',label:'Max BH',fmt:v=>v==null?'—':bhTierTxt(v),fl:1,title:'Highest Battle High level reached (I–V = +10% … +50% damage dealt and healing)'},{k:'wm',label:'Wolf Marks',fmt:v=>fmt(v),fl:1},
     {k:'cer',label:'Ceruleum',fmt:v=>fmt(v),rw:1},{k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'—',rw:1,title:'Time you spent piloting a mech'},
     {k:'log',label:'Log',fmt:v=>v?'<span class="good">✓</span>':'<span class="dim">—</span>',title:'Personal combat log recorded'},
     {k:'tags',label:'Tags',l:1}],{sort:'t',dir:-1,onClick:r=>openMatch(r.m)});
@@ -432,7 +436,7 @@ function viewRecords(v,ms){
   STATS.forEach(([k,l])=>{r=best(e=>e.p[k]);add("Most (total)","Most "+l.toLowerCase(),r[0],r[1],k.startsWith('dam')||k==='hpRestored'?kfmt(r[0]):fmt(r[0]));
     r=best(e=>e.p[k]/e.m._min);add("Most (per minute)","Most "+l.toLowerCase()+" / min",r[0],r[1],fmt(r[0],r[0]<100?2:0))});
   r=best(e=>e.p.kills+e.p.assists);add("Most (total)","Most kills + assists",r[0],r[1]);
-  r=best(e=>e.p.maxBattleHigh);add("Battle High","Highest Battle High level",r[0],r[1]);
+  r=best(e=>e.p.maxBattleHigh);add("Battle High","Highest Battle High level",r[0],r[1],r[0]?`${BH_ROMAN[r[0]]||r[0]} (+${r[0]*10}%)`:undefined);
   if(RW){const coreDiff=e=>{const my=e.m.teams[e.p.team]?.core,op=TEAMS.filter(t=>t!==e.p.team).map(t=>e.m.teams[t]?.core)[0];return my==null||op==null?null:my-op};
     r=best(e=>e.m._place===0?coreDiff(e):null);add("Match","Biggest win (core difference)",r[0],r[1],`+${fmt(r[0])}%`);
     r=best(e=>e.m._place===0?coreDiff(e):null,false);add("Match","Closest win (core difference)",r[0],r[1],`+${fmt(r[0])}%`);
@@ -944,7 +948,7 @@ function drawScoreboard(m,order){
     ...STATS.map(([k,l])=>({k,label:l.replace('Damage','Dmg'),fmt:nf(k)})),
     {k:'special',label:'Special',fmt:kfmt,title:'Unknown healing-related value from the scoreboard'},
     {k:'occ',label:isWT?'Claim Time':'Occupations',fmt:v=>isWT?mmss(v):fmt(v),fl:1},
-    {k:'maxBattleHigh',label:'Max BH',fmt:v=>v==null?'':v,fl:1},
+    {k:'maxBattleHigh',label:'Max BH',fmt:v=>v==null?'':bhTierTxt(v),fl:1,title:'Highest Battle High level reached (I–V = +10% … +50% damage dealt and healing)'},
     {k:'mech',label:'Mech Time',fmt:v=>v?mmss(v):'',rw:1,title:'Total time piloting a mech'},{k:'chaser',label:'Chaser',fmt:v=>v?mmss(v):'',rw:1},
     {k:'opp',label:'Oppressor',fmt:v=>v?mmss(v):'',rw:1},{k:'justice',label:'Justice',fmt:v=>v?mmss(v):'',rw:1},{k:'kda',label:'KDA',fmt:v=>fmt(v,2)},{k:'dmgKA',label:'Dmg/KA',fmt:kfmt},{k:'dmgLife',label:'Dmg/Life',fmt:kfmt}];
   // grouping requires fixed order; sorting only within "no grouping"
@@ -1165,7 +1169,7 @@ function drawAbilityTimeline(m,casts,deaths){
   svg.onmousemove=e=>{const r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W;if(x<LW||x>W-8){xh.setAttribute('visibility','hidden');return}
     const t=T(x);xh.setAttribute('x1',x);xh.setAttribute('x2',x);xh.setAttribute('visibility','visible');const parts=[`<b style="color:var(--text)">${mmss(t)}</b>`];
     if(m.teamPoints)parts.push(TEAMS.filter(k=>m.teamPoints[k]).map(k=>`<span class="t-${k}">${k}</span> ${fmt(valAt(m.teamPoints[k],t))}`).join(' · '));
-    if(m.battleHigh?.length)parts.push(`BH ${fmt(valAt(m.battleHigh,t))}`);
+    if(m.battleHigh?.length){const b=valAt(m.battleHigh,t),tr=bhTierOf(b);parts.push(`BH ${fmt(b)}${tr?` (${BH_ROMAN[tr]} +${tr*10}%)`:''}`)}
     if(m.structures)parts.push(TEAMS.filter(k=>m.structures[k]?.Core).map(k=>`<span class="t-${k}">${k}</span> core ${fmt(valAt(m.structures[k].Core,t))}%`).join(' · '));
     if(m._mechTot)parts.push('mechs '+TEAMS.map(k=>`<span class="t-${k}">${fmt(valAt(m._mechTot[k]||[],t))}</span>`).join(' v '));
     if(m.selfShield?.length)parts.push(`<span style="color:var(--dh)">shield ${fmt(valAt(m.selfShield,t))}</span>`);
