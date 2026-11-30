@@ -29,6 +29,13 @@ nav button:hover:not(.on){border-color:var(--gold);color:var(--text)}
 .panel>header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(79,143,217,.13),rgba(79,143,217,0))}
 .panel>header h2{font-size:14px;color:var(--gold2)}
 .panel .body{padding:12px 14px}
+.msub{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:8px 10px;margin:0 0 12px;
+  background:rgba(13,19,30,.96);backdrop-filter:blur(4px);border:1px solid var(--line);border-radius:4px}
+.msub button{background:none;border:1px solid transparent;color:var(--dim);padding:5px 12px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px}
+.msub button:hover{color:var(--text);border-color:var(--line)}
+.msub button.on{color:var(--text);border-color:var(--gold);background:rgba(79,143,217,.16)}
+.msub .cnt{color:var(--dim);font-size:11px;margin-left:4px}
+.mhide{display:none!important}
 .ptoggle{background:none;border:0;color:var(--gold2);cursor:pointer;font-size:11px;width:18px;padding:0;margin-right:6px;line-height:1;transition:transform .15s;display:inline-block}
 .ptoggle:hover{color:#fff}
 .panel.collapsed .ptoggle{transform:rotate(-90deg)}
@@ -333,7 +340,30 @@ function enhancePanels(root){
     h.prepend(b);h.style.cursor='pointer';h.title='Click to minimize / expand';h.onclick=e=>{if(e.target===h)b.click()};sec.classList.toggle('collapsed',COLLAPSED.has(k));
   });
 }
-new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'))}).observe(document.getElementById('view'),{childList:true,subtree:true});
+/* Match detail is long: below the hero and the Match Timeline, its panels are split into tabs. */
+const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
+const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used)/.test(t)?'damage'
+  :/^(Shields|Healing)/.test(t)?'heal':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
+function organizeMatch(){
+  if(VIEW!=='match')return;const v=$('#view'),at=$('#atPanel'),hero=v.firstElementChild;
+  const panels=[...v.querySelectorAll('section.panel, #combatHost > div')].filter(e=>e!==at&&e!==hero&&(e.parentElement===v||e.parentElement?.id==='combatHost'));
+  let last='overview';const groups={};
+  for(const e of panels){const t=(e.querySelector(':scope>header>h2')?.textContent||'').replace(/^[▼▸]/,'').trim();
+    const g=e.dataset.mtab||mTabOf(t)||last;e.dataset.mtab=g;last=g;(groups[g]??=[]).push(e)}
+  const avail=MTABS.filter(([k])=>k==='all'||groups[k]?.length);
+  // the chosen tab is kept even if this match doesn't have it (e.g. no crowd control): show Overview meanwhile
+  const tab=avail.some(([k])=>k===MD.tab)?MD.tab:'overview';
+  let bar=v.querySelector('.msub');
+  const html=avail.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
+  if(!bar){bar=document.createElement('div');bar.className='msub';(at||hero).after(bar)}
+  if(bar.dataset.h!==html){bar.dataset.h=html;bar.innerHTML=html;
+    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>{MD.tab=b.dataset.t;try{localStorage.setItem('flp.mtab',MD.tab)}catch(e){}organizeMatch();
+      const top=bar.getBoundingClientRect().top+scrollY-4;if(scrollY>top)scrollTo({top,behavior:'smooth'})})}
+  for(const e of panels)e.classList.toggle('mhide',tab!=='all'&&e.dataset.mtab!==tab);
+}
+let _orgQueued=false;
+new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'));
+  if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
 function openMatch(m){SEL=m;VIEW="match";MD.cast=null;MD.atPos=0;refresh();scrollTo({top:0,behavior:'smooth'})}
 
 function refresh(){
@@ -891,7 +921,7 @@ function drawCC(m){
     {sort:'t',dir:1,noscroll:1,limit:100000,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r.t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
 }
 /* ─────────── Match detail ─────────── */
-const MD={totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
+const MD={tab:(()=>{try{return localStorage.getItem('flp.mtab')||'overview'}catch(e){return'overview'}})(),totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
 function viewMatch(v){
   const m=SEL;if(!m){v.innerHTML='<div class="empty">Select a match.</div>';return}
   if(m.combatGz&&!m.combat){v.innerHTML='<section class="panel"><div class="empty">Unpacking combat log…</div></section>';
