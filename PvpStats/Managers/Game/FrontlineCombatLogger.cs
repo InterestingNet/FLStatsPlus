@@ -85,6 +85,16 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
         ["Cannonfire"] = "Cannon",
     };
     private readonly Dictionary<uint, string> _machinaOf = [];
+    // model id → machina, learned whenever a player in a machina uses one of its actions
+    private readonly Dictionary<int, string> _mechModels = [];
+
+    /// <summary>Which machina this player is piloting right now (null when on foot).</summary>
+    private string? MechOf(IGameObject? obj) {
+        if(obj is not IPlayerCharacter || obj.Address == IntPtr.Zero) return null;
+        var model = ((Character*)obj.Address)->ModelContainer.ModelCharaId;
+        if(model == 0) return null;
+        return _mechModels.GetValueOrDefault(model) ?? "Mech";
+    }
 
     /// <summary>"Chaser", "Oppressor", "Justice", "Cannon" or "" for a normal action.</summary>
     private string MachinaOf(uint actionId) {
@@ -105,6 +115,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             _npcBuckets.Clear();
             _npcInfo.Clear();
             _npcLastPct.Clear();
+            _mechModels.Clear();
             _npcStart = DateTime.UtcNow;
             _npcSink = sink;
             _npcHpSink = hpSink;
@@ -395,7 +406,14 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             bool fromPet = casterEntityId != local && (ownerId == local || _petIds.Contains(casterEntityId));
             bool casterIsSelf = casterEntityId == local || fromPet;
             if(fromPet) _petIds.Add(casterEntityId);
-            if(_npcSink != null) TrackNpcHits(casterIsSelf, casterPtr, header, effects, targetIds);
+            if(_npcSink != null) {
+                // learn what each machina model looks like from the actions its pilots use
+                if(casterPtr != null && MachinaOf(header->SpellId) is "Chaser" or "Oppressor" or "Justice") {
+                    var model = casterPtr->ModelContainer.ModelCharaId;
+                    if(model != 0) _mechModels[model] = MachinaOf(header->SpellId);
+                }
+                TrackNpcHits(casterIsSelf, casterPtr, header, effects, targetIds);
+            }
             if(!casterIsSelf) {
                 bool hitsMe = false;
                 for(var i = 0; i < header->NumTargets; i++) {
@@ -429,6 +447,15 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
                         : casterIsSelf ? CombatDirection.Dealt : CombatDirection.Taken,
                 };
                 FillOther(entry, casterIsSelf ? target : ResolveOwner(caster));
+                if(_npcSink != null && !(casterIsSelf && targetIsSelf)) {
+                    // Rival Wings: was the player you hit / who hit you in a machina?
+                    if(casterIsSelf) {
+                        entry.OtherMech = MechOf(target);
+                    } else {
+                        var m = MachinaOf(actionId);
+                        entry.OtherMech = m is "Chaser" or "Oppressor" or "Justice" ? m : MechOf(caster);
+                    }
+                }
 
                 bool any = false, hadDamage = false;
                 // a heal on you inside an enemy's hit is yours (e.g. Bloodbath with Chiten), not the enemy healing you

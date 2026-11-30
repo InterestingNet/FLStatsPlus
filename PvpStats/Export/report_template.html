@@ -666,6 +666,7 @@ function viewCombat(v,ms){
      <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your heals on yourself, by source</div><div id="cHLsrc"></div></div></div></section>
    <section class="panel"><header><h2>Shields & Reflects — all logged matches</h2></header><div class="body"><div class="tiles" id="cSR"></div>
      <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Shield sources</div><div id="cSRsrc"></div></div><div><div class="dim" style="margin-bottom:4px">Reflects by status</div><div id="cSRref"></div></div></div></div></section>
+   ${RW?`<section class="panel"><header><h2>Damage vs. Mechs — all logged matches</h2><span class="dim" id="cMVnote"></span></header><div class="body" id="cMV"><div class="empty">Reading combat logs…</div></div></section>`:''}
    ${RW&&withLog.some(m=>m.nearbyNpc)?`<section class="panel"><header><h2>Structure Damage — all logged matches</h2><span class="dim">towers and cores · only hits your game was sent, i.e. near you</span></header><div class="body"><div class="tiles" id="cSD"></div><div style="margin-top:12px" id="cSDtbl"></div></div></section>`:''}
    <section class="panel"><header><h2>Role Actions — all logged matches</h2><span class="dim" id="cRAnote"></span></header><div class="body" id="cRA"><div class="empty">Reading combat logs…</div></div></section>
    <section class="panel"><header><h2>Best Casts — all logged matches</h2><span class="dim">your biggest single uses of a skill (all players hit, added together) · click to open the match</span></header><div class="body" id="cBest"></div></section>
@@ -715,6 +716,9 @@ function viewCombat(v,ms){
   (async()=>{const list=withLog.filter(m=>m.combat||m.combatGz);let done=0;
     for(const m of list){if(!m.combat){await ensureCombat(m);done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
+    if($('#cMV')){const hits=list.flatMap(mechHits);
+      if(hits.length){$('#cMVnote').textContent=`${list.filter(m=>mechHits(m).length).length} match(es) with mech fights`;table($('#cMV'),mechRows(hits),mechCols,{noscroll:1})}
+      else $('#cMV').innerHTML='<div class="empty">No hits on or from mechs recorded yet.</div>'}
     const uses=list.flatMap(m=>roleActionUses(m).map(u=>({...u,m})));
     $('#cRAnote').textContent=`${list.length} match(es) with a full combat log · hover a column for what it counts`;
     if(!uses.length){$('#cRA').innerHTML='<div class="empty">No role action uses recorded.</div>';return}
@@ -824,6 +828,9 @@ function viewMatch(v){
    ${m.alliances?.length?`<section class="panel"><header><h2>Your Team's Alliances</h2><span class="dim">soaring stacks and ceruleum come from the game; kills and damage are added up from the scoreboard</span></header><div class="body" id="rwAlli"></div></section>`:''}
    ${m.nearbyNpc?.length?`<section class="panel"><header><h2>Structure Damage</h2><div class="flex"><span class="dim">only hits your game was sent, i.e. near you</span><label class="dim"><input type="checkbox" id="sdAll" ${MD.sdAll?'checked':''}> show all non-player targets</label></div></header>
      <div class="body"><div class="tiles" id="sdTiles"></div><div style="margin-top:12px" id="sdTbl"></div><div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your skills on structures</div><div id="sdSkills"></div></div></div></section>`:''}
+   ${m.combat&&mechHits(m).length?`<section class="panel"><header><h2>Damage vs. Mechs</h2><span class="dim">players piloting a Cruise Chaser, Oppressor or Brute Justice</span></header>
+     <div class="body"><div class="tiles" id="mvTiles"></div><div style="margin-top:12px" id="mvTbl"></div>
+     <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Your skills on mechs</div><div id="mvOut"></div></div><div><div class="dim" style="margin-bottom:4px">Mech skills that hit you</div><div id="mvIn"></div></div></div></div></section>`:''}
    ${m.flags?.length?`<section class="panel"><div class="body dim">⚠ Some numbers in this match may be off (${m.flags.map(esc).join(', ')}): the game didn't report them reliably.</div></section>`:''}`
   :`<section class="panel"><header><h2>Team Points</h2></header><div class="body" id="teamPts"></div></section>`}
   <section class="panel"><header><h2>Scoreboard — ${m.players.length} players</h2>
@@ -836,7 +843,7 @@ function viewMatch(v){
   $('#mJson').onclick=e=>busy(e.target,async()=>{const[full]=await fullMatches([m]);dl(`${PFX}_${m.mapName.replace(/\W/g,'')}_${m.start.slice(0,16).replace(/\D/g,'')}.json`,JSON.stringify(full,null,1),'application/json')});
   if(m.combat)$('#mCsv').onclick=()=>dl(`${PFX}_combat_${m.start.slice(0,16).replace(/\D/g,'')}.csv`,combatCsv(m),'text/csv');
 
-  if(RW){drawRwTeams(m,order);drawStructureDamage(m)}
+  if(RW){drawRwTeams(m,order);drawStructureDamage(m);drawMechDamage(m)}
   // team points table
   else{const tp=order.map(t=>({t,...m.teams[t],diff:(m.teams[t]?.killPoints||0)-(m.teams[t]?.deathPointLosses||0)}));
   const occLabel=m.mapType==="Shatter"?"Ice":m.mapType==="Danshig Naadam"?"Ovoos":m.mapType==="Triumph"?"Triumphs":"Occupations";
@@ -890,6 +897,40 @@ function structTargets(m){
     if(x.structure){const[team,...rest]=x.structure.split(' '),k=rest.join('').toLowerCase(),end=m.teams[team]?.[k];
       if(end!=null){x.lost=(100-end)/100;x.hpLost=x.maxHp?x.maxHp*x.lost:null;x.cover=x.hpLost?Math.min(1,x.seen/x.hpLost):null}}
     return x});
+}
+/* Rival Wings: your damage to players in mechs, and damage mechs did to you */
+const MECH_NAME={Chaser:'Cruise Chaser',Oppressor:'Oppressor',Justice:'Brute Justice',Mech:'Mech (which one?)'};
+const MACH_SHORT={"Cruise Chaser":"Chaser","Oppressor":"Oppressor","Brute Justice":"Justice"};
+function mechHits(m){
+  if(m._mech)return m._mech;
+  if(!m.combat)return[];
+  return m._mech=m.combat.filter(c=>(c.dmg||c.shield)&&c.kind!=='death'&&c.otherPlayer!==false&&(c.dir==='out'||c.dir==='in')).map(c=>{
+    let mech=c.otherMech;if(!mech&&c.dir==='in'){const a=MACHINA_ACTIONS[c.name];if(a&&MACH_SHORT[a])mech=MACH_SHORT[a]}
+    return mech?{...c,mech}:null}).filter(Boolean);
+}
+function mechRows(hits){
+  const o={};for(const c of hits){const x=(o[c.mech]??={mech:c.mech,name:MECH_NAME[c.mech]||c.mech,out:0,outHits:0,outCrits:0,outBest:0,kb:0,inc:0,incHits:0,incBest:0});
+    if(c.dir==='out'){x.out+=c.dmg||0;x.outHits++;if(c.crit)x.outCrits++;x.outBest=Math.max(x.outBest,c.dmg||0);if(c.kb)x.kb++}
+    else{x.inc+=c.dmg||0;x.incHits++;x.incBest=Math.max(x.incBest,c.dmg||0)}}
+  return Object.values(o);
+}
+const mechCols=[{k:'name',label:'Machina',l:1},{k:'out',label:'Your Damage',def:1,fmt:v=>v?`<b>${fmt(v)}</b>`:'',title:'Damage you dealt to players piloting this machina (incl. into shields)'},
+  {k:'outHits',label:'Hits',fmt:v=>v||''},{k:'outCrits',label:'Crits',fmt:v=>v||''},{k:'outBest',label:'Biggest Hit',fmt:v=>v?kfmt(v):''},
+  {k:'kb',label:'Killing Blows',fmt:v=>v||'',title:'Your hits that finished off the pilot'},
+  {k:'inc',label:'Damage Taken From',fmt:v=>v?fmt(v):'',title:'Damage this machina did to you'},{k:'incHits',label:'Hits Taken',fmt:v=>v||''},{k:'incBest',label:'Biggest Hit Taken',fmt:v=>v?kfmt(v):''}];
+function drawMechDamage(m){
+  if(!$('#mvTbl'))return;
+  const hits=mechHits(m),C=m.combat||[],out=hits.filter(c=>c.dir==='out'),inc=hits.filter(c=>c.dir==='in');
+  const allOut=sum(C.filter(c=>c.dir==='out'&&c.otherPlayer!==false&&c.kind!=='death'),c=>c.dmg||0),allIn=sum(C.filter(c=>c.dir==='in'&&c.kind!=='death'),c=>c.dmg||0);
+  const tot=a=>sum(a,c=>c.dmg||0);
+  $('#mvTiles').innerHTML=[["Your damage to mechs",kfmt(tot(out)),`${pct(safeDiv(tot(out),allOut))} of your damage to players · ${out.length} hits`],
+    ["Damage you took from mechs",kfmt(tot(inc)),`${pct(safeDiv(tot(inc),allIn))} of your damage taken · ${inc.length} hits`]]
+    .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`).join('');
+  table($('#mvTbl'),mechRows(hits),mechCols,{noscroll:1});
+  const bySkill=(list,key)=>{const g={};list.forEach(c=>{const k=c.name+'|'+c.mech;const x=(g[k]??={name:c.name,mech:MECH_NAME[c.mech]||c.mech,hits:0,damage:0,best:0});x.hits++;x.damage+=c.dmg||0;x.best=Math.max(x.best,c.dmg||0)});return Object.values(g)};
+  const skCols=lab=>[{k:'name',label:'Skill',l:1},{k:'mech',label:lab,l:1},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:v=>fmt(v)},{k:'best',label:'Biggest',fmt:kfmt}];
+  table($('#mvOut'),bySkill(out),skCols('Target In'),{noscroll:1});if(!out.length)$('#mvOut').innerHTML='<div class="empty">You didn\'t hit a mech this match.</div>';
+  table($('#mvIn'),bySkill(inc),skCols('From'),{noscroll:1});if(!inc.length)$('#mvIn').innerHTML='<div class="empty">No mech hit you this match.</div>';
 }
 function drawStructureDamage(m){
   if(!$('#sdTbl'))return;

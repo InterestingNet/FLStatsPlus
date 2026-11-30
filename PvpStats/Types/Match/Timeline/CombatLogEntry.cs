@@ -30,6 +30,8 @@ public class CombatLogEntry {
     public DateTime Timestamp { get; set; }
     /// <summary>Rival Wings: you were piloting a mech when you did this.</summary>
     public bool InMech { get; set; }
+    /// <summary>Rival Wings: the other side was piloting a machina (Chaser / Oppressor / Justice, or "Mech" if we couldn't tell which).</summary>
+    public string? OtherMech { get; set; }
     public CombatDirection Direction { get; set; }
     public CombatEntryKind Kind { get; set; }
 

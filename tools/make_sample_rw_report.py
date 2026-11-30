@@ -117,6 +117,13 @@ def convert(m, rnd):
             if rnd.random() < .5:
                 nearby.append(dict(id=9000 + mi, name=rnd.choice(["Wind-up Viking", "Wind-up Magus", "Goblin Mercenary"]), maxHp=80000, source="foot", minute=mi, damage=rnd.randint(5000, 60000), hits=rnd.randint(3, 20)))
         m["nearbyNpc"] = nearby
+        # some of your fights were against players piloting mechs, and some mechs hit you
+        for c in m["combat"]:
+            if c.get("otherPlayer") and c.get("dir") in ("out", "in") and rnd.random() < .12:
+                c["otherMech"] = rnd.choice(["Oppressor", "Justice", "Chaser", "Oppressor"])
+                if c["dir"] == "in":
+                    c["name"] = {"Oppressor": "3000-tonze Missile", "Justice": "Mega Beam", "Chaser": "Laser X Sword"}[c["otherMech"]]
+                    c["dmg"] = int((c.get("dmg") or 5000) * 3)
         m["combat"].sort(key=lambda c: c["t"])
     team_of = {f'{p["name"]} {p["world"]}': p["team"] for p in m["players"]}
     for c in m.get("combat") or []:

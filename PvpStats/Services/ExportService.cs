@@ -570,6 +570,7 @@ internal class ExportService {
                     StatusResisted = e.StatusesResisted == 0 ? null : e.StatusesResisted,
                     Kb = e.KillingBlow ? true : null,
                     Mech = e.InMech ? true : null,
+                    OtherMech = e.OtherMech,
                     Seq = e.GlobalSequence == 0 ? null : e.GlobalSequence,
                     Statuses = e.AppliedStatusIds is { Count: > 0 } ids ? new List<uint>(ids) : null,
                     Lifesteal = e.Lifesteal ? true : null,
@@ -1069,6 +1070,8 @@ internal class ExportService {
         public double? CastT { get; set; }
         /// <summary>Rival Wings: you were piloting a mech</summary>
         public bool? Mech { get; set; }
+        /// <summary>Rival Wings: the player you hit / who hit you was piloting this machina</summary>
+        public string? OtherMech { get; set; }
         public float? X { get; set; }
         public float? Z { get; set; }
     }
