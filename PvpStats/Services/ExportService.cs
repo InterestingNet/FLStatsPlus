@@ -212,7 +212,7 @@ internal class ExportService {
 
     private MatchDto BuildMatch(RivalWingsMatch m, RivalWingsMatchTimeline? tl, bool includeRawCombat) {
         var t0 = m.MatchStartTime ?? m.DutyStartTime;
-        double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 1);
+        double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 2);
         string Team(RivalWingsTeamName t) => MatchHelper.GetTeamName(t);
 
         var dto = new MatchDto {
@@ -451,7 +451,7 @@ internal class ExportService {
 
     private MatchDto BuildMatch(FrontlineMatch m, FrontlineMatchTimeline? tl, bool includeRawCombat) {
         var t0 = m.MatchStartTime ?? m.DutyStartTime;
-        double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 1);
+        double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 2);
 
         var dto = new MatchDto {
             Id = m.Id.ToString(),
@@ -584,6 +584,12 @@ internal class ExportService {
             dto.Actions = rows.Where(r => r.Kind == "action" || r.Kind == "death").Select(r => r.Id).Distinct()
                 .Select(id => (id, info: ActionMeta(id))).Where(x => x.info != null)
                 .ToDictionary(x => x.id.ToString(), x => x.info!);
+            // names of every status that shows up (crowd control, buffs...) so the report can tell what they are
+            var statusSheet = _plugin.DataManager.GetExcelSheet<Lumina.Excel.Sheets.Status>();
+            dto.Statuses = rows.SelectMany(r => r.Statuses ?? []).Distinct()
+                .Select(id => (id, row: statusSheet.GetRowOrDefault(id)))
+                .Where(x => x.row != null && !string.IsNullOrEmpty(x.row.Value.Name.ExtractText()))
+                .ToDictionary(x => x.id.ToString(), x => x.row!.Value.Name.ExtractText());
             if(selfShield is { Count: > 0 } shield) {
                 List<ShieldSample> samples;
                 lock(shield) { samples = shield.ToList(); }
@@ -881,6 +887,8 @@ internal class ExportService {
         public string? CombatGz { get; set; }
         /// <summary>action id → recast / charges, for the cooldown lanes in the ability timeline</summary>
         public Dictionary<string, ActionMetaDto>? Actions { get; set; }
+        /// <summary>status id → name, for statuses in the combat log</summary>
+        public Dictionary<string, string>? Statuses { get; set; }
 
         // ── Rival Wings only ──
         public string? Winner { get; set; }
