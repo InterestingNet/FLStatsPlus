@@ -361,9 +361,31 @@ function organizeMatch(){
       const top=bar.getBoundingClientRect().top+scrollY-4;if(scrollY>top)scrollTo({top,behavior:'smooth'})})}
   for(const e of panels)e.classList.toggle('mhide',tab!=='all'&&e.dataset.mtab!==tab);
 }
+/* The Combat tab gets the same treatment: the summary stays on top, everything else is split into tabs. */
+const CTABS=[["skills","Your Skills"],["players","Players & Jobs"],["best","Best Casts"],["heal","Healing & Shields"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["all","Show everything"]];
+const cTabOf=t=>/^(Your Skills|Skills Used)/.test(t)?'skills':/^(Damage & Kills by Enemy Job|Players You Hit|Players Who Hit|Who Hit You|Jobs)/.test(t)?'players'
+  :/^Best Casts/.test(t)?'best':/^(Healing|Shields)/.test(t)?'heal':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':null;
+const CD={tab:(()=>{try{return localStorage.getItem('flp.ctab')||'skills'}catch(e){return'skills'}})()};
+function organizeCombat(){
+  if(VIEW!=='combat')return;const v=$('#view'),head=v.firstElementChild;if(!head)return;
+  const items=[...v.children].filter(e=>e!==head&&!e.classList.contains('msub'));
+  if(!items.length)return;
+  let last='skills';const groups={};
+  for(const e of items){const t=((e.matches('section.panel')?e.querySelector(':scope>header>h2'):e.querySelector('h2'))?.textContent||'').replace(/^[▼▸]/,'').trim();
+    const g=e.dataset.ctab||cTabOf(t)||last;e.dataset.ctab=g;last=g;(groups[g]??=[]).push(e)}
+  const avail=CTABS.filter(([k])=>k==='all'||groups[k]?.length);
+  const tab=avail.some(([k])=>k===CD.tab)?CD.tab:avail[0][0];
+  let bar=v.querySelector(':scope>.msub');
+  const html=avail.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
+  if(!bar){bar=document.createElement('div');bar.className='msub';head.after(bar)}
+  if(bar.dataset.h!==html){bar.dataset.h=html;bar.innerHTML=html;
+    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>{CD.tab=b.dataset.t;try{localStorage.setItem('flp.ctab',CD.tab)}catch(e){}organizeCombat();
+      const top=bar.getBoundingClientRect().top+scrollY-4;if(scrollY>top)scrollTo({top,behavior:'smooth'})})}
+  for(const e of items)e.classList.toggle('mhide',tab!=='all'&&e.dataset.ctab!==tab);
+}
 let _orgQueued=false;
 new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'));
-  if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
+  if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch();organizeCombat()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
 function openMatch(m){SEL=m;VIEW="match";MD.cast=null;MD.atPos=0;refresh();scrollTo({top:0,behavior:'smooth'})}
 
 function refresh(){
@@ -742,13 +764,13 @@ function viewCombat(v,ms){
     $('#cHL').innerHTML=[["Healing on yourself",kfmt(selfHeal)],["On teammates",hasNew?kfmt(sum(S_,s=>s.healToOthers||0)):'—'],["Received from teammates",hasNew?kfmt(sum(S_,s=>s.healReceived||0)):'—'],["Overheal (est.)",hasNew?kfmt(sum(S_,s=>s.overheal||0)):'—']]
       .map(([k,v])=>`<div class="tile"><div class="k">${k}</div><div class="v heal">${v}</div></div>`).join('');
     const hs={};S_.forEach(s=>(s.healSources||(s.selfSkills||[]).filter(r=>r.heal).map(r=>({source:r.kind==='hot'?r.name+' (HoT)':r.name,hits:r.hits,total:r.heal,overheal:0,crits:r.crits}))).forEach(r=>{const x=(hs[r.source]??={source:r.source,hits:0,total:0,overheal:0,crits:0,matches:0});x.hits+=r.hits;x.total+=r.total;x.overheal+=r.overheal||0;x.crits+=r.crits||0;x.matches++}));
-    table($('#cHLsrc'),Object.values(hs).map(x=>({...x,avg:x.total/x.hits,cr:x.crits/x.hits})),[{k:'source',label:'Source',l:1},{k:'matches',label:'Matches'},{k:'hits',label:'Heals'},{k:'total',label:'Total',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'cr',label:'Crit',fmt:v=>pct(v)},{k:'overheal',label:'Overheal',fmt:v=>hasNew?kfmt(v):'—'}],{noscroll:1});}
+    table($('#cHLsrc'),Object.values(hs).map(x=>({...x,avg:x.total/x.hits,cr:x.crits/x.hits})),[{k:'source',label:'Source',l:1},{k:'matches',label:'Matches'},{k:'hits',label:'Heals'},{k:'total',label:'Total',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'cr',label:'Crit',fmt:v=>pct(v)},{k:'overheal',label:'Overheal',fmt:v=>hasNew?kfmt(v):'—'}],{limit:60});}
   {const S_=withLog.map(m=>m.combatSummary);
     $('#cSR').innerHTML=[["Shield gained",kfmt(sum(S_,s=>s.shieldGained||0))],["Damage your shields absorbed",kfmt(sum(S_,s=>s.shieldAbsorbedOnYou||0))],["Shield expired unused",kfmt(sum(S_,s=>s.shieldExpired||0))],
       ["Reflected damage",kfmt(sum(S_,s=>s.reflected||0))],["Hits reflected",fmt(sum(S_,s=>s.reflectHits||0))],["Reflect kills",fmt(sum(S_,s=>s.reflectKills||0))]]
       .map(([k,v])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
     const src={};S_.forEach(s=>(s.shieldSources||[]).forEach(r=>{const k=r.source.replace(/ \(from .*\)$/,' (from teammates)');const x=(src[k]??={source:k,times:0,total:0,biggest:0,matches:0});x.times+=r.times;x.total+=r.total;x.biggest=Math.max(x.biggest,r.biggest);x.matches++}));
-    table($('#cSRsrc'),Object.values(src).map(x=>({...x,avg:x.total/x.times})),[{k:'source',label:'Source',l:1},{k:'matches',label:'Matches'},{k:'times',label:'Times'},{k:'total',label:'Total',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'biggest',label:'Biggest',fmt:kfmt}],{noscroll:1});
+    table($('#cSRsrc'),Object.values(src).map(x=>({...x,avg:x.total/x.times})),[{k:'source',label:'Source',l:1},{k:'matches',label:'Matches'},{k:'times',label:'Times'},{k:'total',label:'Total',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'biggest',label:'Biggest',fmt:kfmt}],{limit:60});
     const rf=dealt.filter(r=>r.kind==='reflect').map(r=>({name:r.name,matches:r.matches,hits:r.hits,damage:r.damage,kb:r.killingBlows}));
     table($('#cSRref'),rf,[{k:'name',label:'Status',l:1},{k:'matches',label:'Matches'},{k:'hits',label:'Hits'},{k:'damage',label:'Reflected',def:1,fmt:kfmt},{k:'kb',label:'Kills'}],{noscroll:1});
     if(!Object.keys(src).length)$('#cSRsrc').innerHTML='<div class="empty">No shield data yet. Matches played on this update or later record it.</div>';
