@@ -13,6 +13,7 @@ using System.Linq;
 using System.Numerics;
 using CSGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 using GameObjectId = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObjectId;
+using CSStatusManager = FFXIVClientStructs.FFXIV.Client.Game.StatusManager;
 
 namespace PvpStats.Managers.Game;
 
@@ -369,6 +370,66 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
         return info;
     }
 
+    // statuses known to tick (seen with an id), and per-status "is this a damage/heal over time effect" from its description
+    private readonly HashSet<uint> _tickingStatuses = [];
+    private readonly Dictionary<uint, (bool Dot, bool Hot)> _overTime = [];
+
+    private (bool Dot, bool Hot) OverTimeKind(uint statusId) {
+        if(!_overTime.TryGetValue(statusId, out var v)) {
+            var row = _plugin.DataManager.GetExcelSheet<Status>().GetRowOrDefault(statusId);
+            var text = row is null ? "" : (row.Value.Description.ExtractText() + " " + row.Value.Name.ExtractText()).ToLowerInvariant();
+            v = (text.Contains("damage over time"), text.Contains("hp over time") || text.Contains("regenerating") || text.Contains("regen"));
+            _overTime[statusId] = v;
+        }
+        return v;
+    }
+
+    /// <summary>
+    /// A tick without a status id and/or source: look through the target's statuses for over-time effects that could
+    /// have caused it. Returns false when the tick has nothing to do with you. <paramref name="combined"/> is set when
+    /// several players' effects could share the tick (it's then credited to the most likely one, you first).
+    /// </summary>
+    private bool ResolveAnonymousTick(IntPtr statusManager, ref uint statusId, ref uint sourceId, bool damage, uint local, bool targetIsSelf, out bool combined) {
+        combined = false;
+        if(statusManager == IntPtr.Zero) return false;
+        var sm = (CSStatusManager*)statusManager;
+        uint firstStatus = 0, firstSource = 0, mineStatus = 0;
+        int candidates = 0;
+        var sources = 0u;
+        bool multipleSources = false;
+        for(var i = 0; i < 60; i++) {
+            var st = sm->Status[i];
+            if(st.StatusId == 0) continue;
+            if(statusId != 0 && st.StatusId != statusId) continue;
+            uint src = st.SourceObject.ObjectId;
+            if(sourceId is not (0 or 0xE0000000) && src != sourceId) continue;
+            if(statusId == 0) {
+                var ot = OverTimeKind(st.StatusId);
+                if(!(damage ? ot.Dot : ot.Hot) && !_tickingStatuses.Contains(st.StatusId)) continue;
+            }
+            candidates++;
+            if(candidates == 1) { firstStatus = st.StatusId; firstSource = src; sources = src; } else if(src != sources) multipleSources = true;
+            if(mineStatus == 0 && (src == local || _petIds.Contains(src))) mineStatus = st.StatusId;
+        }
+        if(candidates == 0) {
+            // nothing to go on: still count damage/healing you received, so your totals stay right
+            if(!targetIsSelf) return false;
+            combined = statusId == 0;
+            return true;
+        }
+        combined = candidates > 1 && statusId == 0;
+        if(mineStatus != 0 && !targetIsSelf) {
+            statusId = mineStatus;
+            sourceId = local;
+            combined |= multipleSources;
+            return true;
+        }
+        if(!targetIsSelf) return false;
+        statusId = firstStatus;
+        sourceId = firstSource;
+        return true;
+    }
+
     private (string Name, uint Icon) StatusInfo(uint id) {
         if(!_statusCache.TryGetValue(id, out var info)) {
             var row = _plugin.DataManager.GetExcelSheet<Status>().GetRowOrDefault(id);
@@ -694,19 +755,26 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             if(_sink == null) return;
             t0 = Stopwatch.GetTimestamp();
             _hookCalls++;
-            if(statusId == 0 || (kind != 3 && kind != 4)) return;
+            if(kind != 3 && kind != 4) return;
             // ── fast path ──
             var local = ResolveLocalId();
             if(local == 0) return;
+            bool targetIsSelf = targetObj != IntPtr.Zero && ((CSGameObject*)targetObj)->EntityId == local;
+            // Some ticks (e.g. Scholar's Biolysis in PvP) arrive without a status id and/or source. Work out whose
+            // effect it was from the target's own status list, but only when that could involve you.
+            bool combined = false;
+            if(statusId == 0 || sourceEntityId is 0 or 0xE0000000) {
+                if(!ResolveAnonymousTick(targetStatusManager, ref statusId, ref sourceEntityId, kind == 3, local, targetIsSelf, out combined)) return;
+            }
             bool fromPet = sourceEntityId != local && _petIds.Contains(sourceEntityId);
             bool sourceIsSelf = sourceEntityId == local || fromPet;
-            bool targetIsSelf = targetObj != IntPtr.Zero && ((CSGameObject*)targetObj)->EntityId == local;
             if(!sourceIsSelf && !targetIsSelf) return;
             // ── slow path ──
             var target = _plugin.ObjectTable.CreateObjectReference(targetObj);
             var source = sourceIsSelf && !fromPet ? _plugin.ObjectTable.LocalPlayer : _plugin.ObjectTable.SearchByEntityId(sourceEntityId);
 
-            var info = StatusInfo(statusId);
+            var info = statusId != 0 ? StatusInfo(statusId) : (kind == 3 ? "Damage over time (several)" : "Healing over time (several)", 0u);
+            if(combined) info.Name += " (combined tick)";
             var entry = new CombatLogEntry {
                 Timestamp = DateTime.UtcNow,
                 Kind = kind == 3 ? CombatEntryKind.DoT : CombatEntryKind.HoT,
@@ -719,6 +787,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             };
             FillOther(entry, sourceIsSelf ? target : ResolveOwner(source));
             if(kind == 3) entry.Damage = amount; else entry.Heal = amount;
+            if(statusId != 0) _tickingStatuses.Add(statusId);
             Add(entry);
         } catch(Exception ex) {
             Plugin.Log2.Error(ex, "FL combat log: hot/dot");
