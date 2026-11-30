@@ -62,7 +62,7 @@ tr.teamrow td{font-weight:600;border-top:1px solid var(--line)}
 .t-Maelstrom{color:var(--Maelstrom)}.t-Adders{color:var(--Adders)}.t-Flames{color:var(--Flames)}.t-Falcons{color:var(--Falcons)}.t-Ravens{color:var(--Ravens)}
 .place{font-family:Georgia,serif;font-weight:700}
 .p1{color:var(--gold2)}.p2{color:#c9c9c9}.p3{color:#b07a52}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.grid2>*{min-width:0}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 @media(max-width:980px){.grid2,.grid3{grid-template-columns:1fr}}
 .dim{color:var(--dim)}.dmg{color:var(--dmg)}.heal{color:var(--heal)}.bad{color:var(--bad)}.good{color:var(--good)}
@@ -749,7 +749,7 @@ function viewCombat(v,ms){
           <div class="grid2" style="margin-top:12px"><div>${ccHistogram(st)}<div style="margin-top:10px" id="cCCtype"></div></div><div><div class="dim" style="margin-bottom:4px">By enemy skill</div><div id="cCCskill"></div></div></div>
           <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Per match (click to open)</div><div id="cCCmatch"></div></div>`;
         table($('#cCCtype'),ccByType(hits),ccTypeCols,{noscroll:1});
-        table($('#cCCskill'),ccBySkill(hits),[{k:'skill',label:'Skill',l:1},{k:'types',label:'Applies',l:1},...ccTypeCols.slice(1)],{noscroll:1});
+        table($('#cCCskill'),ccBySkill(hits),[{k:'skill',label:'Skill',l:1},{k:'types',label:'Applies',l:1},...ccTypeCols.slice(1)]);
         table($('#cCCmatch'),per.map(({m,a})=>({m,date:m._t,map:m.mapName,job:m._you?.job,...ccStats(a.hits)})).filter(r=>r.n),
           [{k:'date',label:'Date',l:1,fmt:dt},{k:'map',label:'Map',l:1},{k:'job',label:'Job',l:1},...ccTypeCols.slice(1)],{sort:'date',onClick:r=>openMatch(r.m)});}}
     if($('#cMV')){const hits=list.flatMap(mechHits);
@@ -869,7 +869,7 @@ function ccTiles(st,purifies,pre){
 }
 function ccHistogram(st){
   const max=Math.max(1,...st.buckets.map(b=>b.n));
-  return `<div class="dim" style="margin:10px 0 4px">How fast you Purified</div><div style="display:flex;gap:6px;align-items:flex-end;height:90px">${st.buckets.map(b=>
+  return `<div class="dim" style="margin:10px 0 4px">How fast you Purified</div><div style="display:flex;gap:6px;align-items:flex-end;height:112px;margin-top:6px">${st.buckets.map(b=>
     `<div style="flex:1;text-align:center"><div title="${b.n} time(s)" style="height:${Math.round(b.n/max*70)}px;background:var(--gold);border-radius:3px 3px 0 0;opacity:.85"></div>
      <div class="dim" style="font-size:11px">${b.hi===Infinity?`${b.lo}s+`:`${b.lo}–${b.hi}s`}<br><b>${b.n}</b></div></div>`).join('')}</div>`;
 }
