@@ -344,6 +344,14 @@ function enhancePanels(root){
 const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["uptime","Uptime"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
 const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used)/.test(t)?'damage'
   :/^(Shields|Healing)/.test(t)?'heal':/^Uptime/.test(t)?'uptime':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
+/* Switching tabs must not make the page jump: a short tab (e.g. Role Actions) would shrink the page and the
+   browser would snap the scroll position upward. Keep at least one screen of room under the tab bar, and if you
+   were scrolled into the old tab, land at the top of the new one without an animated scroll. */
+function switchTab(bar,apply){
+  const v=$('#view'),pr=bar.previousElementSibling,natural=pr?pr.getBoundingClientRect().bottom+scrollY:bar.getBoundingClientRect().top+scrollY,vTop=v.getBoundingClientRect().top+scrollY;
+  v.style.minHeight=Math.ceil(natural-vTop+innerHeight)+'px';
+  const below=scrollY>natural;apply();
+  if(below){scrollTo({top:natural,behavior:'instant'});const off=bar.getBoundingClientRect().top;if(off>0)scrollBy({top:off,behavior:'instant'})}}
 function organizeMatch(){
   if(VIEW!=='match')return;const v=$('#view'),at=$('#atPanel'),hero=v.firstElementChild;
   const panels=[...v.querySelectorAll('section.panel, #combatHost > div')].filter(e=>e!==at&&e!==hero&&(e.parentElement===v||e.parentElement?.id==='combatHost'));
@@ -357,8 +365,7 @@ function organizeMatch(){
   const html=avail.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
   if(!bar){bar=document.createElement('div');bar.className='msub';(at||hero).after(bar)}
   if(bar.dataset.h!==html){bar.dataset.h=html;bar.innerHTML=html;
-    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>{MD.tab=b.dataset.t;try{localStorage.setItem('flp.mtab',MD.tab)}catch(e){}organizeMatch();
-      const top=bar.getBoundingClientRect().top+scrollY-4;if(scrollY>top)scrollTo({top,behavior:'smooth'})})}
+    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>switchTab(bar,()=>{MD.tab=b.dataset.t;try{localStorage.setItem('flp.mtab',MD.tab)}catch(e){}organizeMatch()}))}
   for(const e of panels)e.classList.toggle('mhide',tab!=='all'&&e.dataset.mtab!==tab);
 }
 /* The Combat tab gets the same treatment: the summary stays on top, everything else is split into tabs. */
@@ -379,8 +386,7 @@ function organizeCombat(){
   const html=avail.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('');
   if(!bar){bar=document.createElement('div');bar.className='msub';head.after(bar)}
   if(bar.dataset.h!==html){bar.dataset.h=html;bar.innerHTML=html;
-    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>{CD.tab=b.dataset.t;try{localStorage.setItem('flp.ctab',CD.tab)}catch(e){}organizeCombat();
-      const top=bar.getBoundingClientRect().top+scrollY-4;if(scrollY>top)scrollTo({top,behavior:'smooth'})})}
+    bar.querySelectorAll('button').forEach(b=>b.onclick=()=>switchTab(bar,()=>{CD.tab=b.dataset.t;try{localStorage.setItem('flp.ctab',CD.tab)}catch(e){}organizeCombat()}))}
   for(const e of items)e.classList.toggle('mhide',tab!=='all'&&e.dataset.ctab!==tab);
 }
 let _orgQueued=false;
@@ -388,7 +394,7 @@ new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'));
   if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch();organizeCombat()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
 function openMatch(m){SEL=m;VIEW="match";MD.cast=null;MD.atPos=0;refresh();scrollTo({top:0,behavior:'smooth'})}
 
-function refresh(){
+function refresh(){{const v=document.getElementById('view');if(v)v.style.minHeight=''}
   const ms=filtered();
   $('#fCount').textContent=`${ms.length} of ${ALL.length} matches`;
   $('#filterPanel').classList.toggle('hidden',VIEW==="match");
