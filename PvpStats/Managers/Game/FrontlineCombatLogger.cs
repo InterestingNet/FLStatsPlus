@@ -165,7 +165,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             _petIds.Clear();
             _nameCache.Clear();
             _pendingShield.Clear();
-            _hookTicks = _hookCalls = _recorded = 0;
+            _hookTicks = _hookCalls = _recorded = _anonTicks = 0;
             _startedAt = DateTime.UtcNow;
             _sink = sink;
         }
@@ -179,7 +179,8 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
                 var ms = _hookTicks * 1000.0 / Stopwatch.Frequency;
                 var minutes = Math.Max((DateTime.UtcNow - _startedAt).TotalMinutes, 1 / 60.0);
                 OverheadSummary = $"Last match: {_recorded:N0} events recorded from {_hookCalls:N0} game events seen; " +
-                    $"total time in combat-log hooks {ms:N1} ms over {minutes:N1} min (≈{ms / (minutes * 60 * 60):N3} ms per frame at 60 fps).";
+                    $"total time in combat-log hooks {ms:N1} ms over {minutes:N1} min (≈{ms / (minutes * 60 * 60):N3} ms per frame at 60 fps). " +
+                    $"Ticks without a status/source that were worked out: {_anonTicks:N0}.";
                 Plugin.Log2.Information($"[FLStatsPlus] combat log overhead: {OverheadSummary}");
             }
             _sink = null;
@@ -372,6 +373,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
 
     // statuses known to tick (seen with an id), and per-status "is this a damage/heal over time effect" from its description
     private readonly HashSet<uint> _tickingStatuses = [];
+    private int _anonTicks;
     private readonly Dictionary<uint, (bool Dot, bool Hot)> _overTime = [];
 
     private (bool Dot, bool Hot) OverTimeKind(uint statusId) {
@@ -765,6 +767,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             bool combined = false;
             if(statusId == 0 || sourceEntityId is 0 or 0xE0000000) {
                 if(!ResolveAnonymousTick(targetStatusManager, ref statusId, ref sourceEntityId, kind == 3, local, targetIsSelf, out combined)) return;
+                _anonTicks++;
             }
             bool fromPet = sourceEntityId != local && _petIds.Contains(sourceEntityId);
             bool sourceIsSelf = sourceEntityId == local || fromPet;

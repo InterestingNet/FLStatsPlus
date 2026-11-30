@@ -151,7 +151,16 @@ function rwWords(root){
   root.querySelectorAll('[title]').forEach(e=>{const o=e.getAttribute('title')||'',v=fix(o);if(v!==o)e.setAttribute('title',v)});
 }
 
+/* Some over-time effects have no English name in the game data (e.g. Meteor Drive's DoT shows as メテオドライヴ):
+   name those ticks after the skill that applied that status instead. */
+function fixTickNames(C){
+  if(!C)return C;const by={};
+  for(const c of C)if(c.kind==='action'&&c.statuses)for(const s of c.statuses)by[s]??=c.name;
+  for(const c of C)if((c.kind==='dot'||c.kind==='hot')&&(!c.name||/[^\x00-\x7F]/.test(c.name)||/^Status #/.test(c.name))&&by[c.id])c.name=by[c.id];
+  return C;
+}
 function prep(m){
+  if(m.combat)fixTickNames(m.combat);
   m._t=new Date(m.start).getTime();
   m._min=Math.max(m.durationSec,1)/60;
   m._you=m.players.find(p=>p.isYou)||null;
@@ -194,6 +203,9 @@ function table(host,rows,cols,opt={}){
   cols=cols.filter(c=>RW?!c.fl:!c.rw);
   let sortK=opt.sort||cols.find(c=>c.def)?.k||cols[0].k,dir=opt.dir??-1;
   const wrap=document.createElement('div');host.innerHTML='';host.appendChild(wrap);
+  // very long tables only draw the first rows until asked (Copy CSV still has every row)
+  const LIMIT=opt.limit??250;let showAll=false;
+  const idx=new Map(rows.map((r,i)=>[r,i]));
   const draw=()=>{
     const sorted=sortK==='__none'?[...rows]:[...rows].sort((a,b)=>{const x=a[sortK],y=b[sortK];if(x==null||Number.isNaN(x))return 1;if(y==null||Number.isNaN(y))return -1;return(x>y?1:x<y?-1:0)*dir});
     const ranges={};
@@ -202,8 +214,10 @@ function table(host,rows,cols,opt={}){
       const col=f>=.5?`rgba(95,184,122,${((f-.5)*2*.32).toFixed(3)})`:`rgba(200,90,90,${((.5-f)*2*.32).toFixed(3)})`;return ` style="background:${col}"`};
     wrap.innerHTML=`${opt.csv!==false?`<div class="flex" style="justify-content:flex-end;margin-bottom:4px"><button class="btn" data-csv>Copy CSV</button></div>`:''}
     <div class="${opt.noscroll?'':'scroll'}"><table><thead><tr>${cols.map(c=>`<th class="${c.l?'l':''}" data-k="${c.k}" title="${esc(c.title||'')}">${c.label}${c.k===sortK?(dir<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead>
-    <tbody>${sorted.map((r,i)=>`<tr data-i="${rows.indexOf(r)}" class="${opt.onClick?'click':''} ${opt.rowClass?opt.rowClass(r):''}">${cols.map(c=>`<td class="${c.l?'l':''}"${heat(c,r[c.k])}>${c.fmt?c.fmt(r[c.k],r):esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    ${rows.length?'':'<div class="empty">No data for the current filters.</div>'}`;
+    <tbody>${(showAll?sorted:sorted.slice(0,LIMIT)).map((r,i)=>`<tr data-i="${idx.get(r)}" class="${opt.onClick?'click':''} ${opt.rowClass?opt.rowClass(r):''}">${cols.map(c=>`<td class="${c.l?'l':''}"${heat(c,r[c.k])}>${c.fmt?c.fmt(r[c.k],r):esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${rows.length?'':'<div class="empty">No data for the current filters.</div>'}
+    ${!showAll&&sorted.length>LIMIT?`<div class="flex" style="justify-content:center;margin-top:6px"><button class="btn" data-more>Show all ${fmt(sorted.length)} rows (showing ${LIMIT})</button></div>`:''}`;
+    const more=wrap.querySelector('[data-more]');if(more)more.onclick=()=>{showAll=true;draw()};
     wrap.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===sortK)dir*=-1;else{sortK=k;dir=-1}draw()});
     if(opt.onClick)wrap.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>opt.onClick(rows[+tr.dataset.i],tr));
     const cb=wrap.querySelector('[data-csv]');
@@ -747,7 +761,7 @@ function ensureCombat(m){
   if(_unpacking.has(m))return _unpacking.get(m);
   const p=(async()=>{const bin=Uint8Array.from(atob(m.combatGz),c=>c.charCodeAt(0));
     const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    m.combat=cleanData(JSON.parse(txt));})().catch(e=>{console.error('could not unpack combat log',e);m.combatGz=null});
+    m.combat=fixTickNames(cleanData(JSON.parse(txt)));})().catch(e=>{console.error('could not unpack combat log',e);m.combatGz=null});
   _unpacking.set(m,p);return p;
 }
 /* ─────────── Role actions ─────────── */
@@ -783,6 +797,7 @@ function roleActionUses(m){
     const mineSteal=steals.filter(r=>r.via.split(/,\s*|\s*\+\s*/).includes(n));
     for(const r of mineSteal){const u=[...uses].reverse().find(u=>u.name===n&&u.t<=r.t+.3&&r.t-u.t<=(d.buff||10)+1);
       if(u)u.healDuring+=r.heal;else{const g={name:n,role:d.role,t:r.t,rows:[],targets:0,damage:0,heal:0,crits:0,kills:0,shield:0,during:0,takenDuring:0,healDuring:r.heal,orphan:true};uses.push(g)}}}
+  for(const u of uses)delete u.rows; // keep only the totals, not the raw log rows
   return m._ra=uses.sort((a,b)=>a.t-b.t);
 }
 function roleActionRows(uses){
@@ -917,7 +932,7 @@ function mechHits(m){
   if(!m.combat)return[];
   return m._mech=m.combat.filter(c=>(c.dmg||c.shield)&&c.kind!=='death'&&c.otherPlayer!==false&&(c.dir==='out'||c.dir==='in')).map(c=>{
     let mech=c.otherMech;if(!mech&&c.dir==='in'){const a=MACHINA_ACTIONS[c.name];if(a&&MACH_SHORT[a])mech=MACH_SHORT[a]}
-    return mech?{...c,mech}:null}).filter(Boolean);
+    return mech?{dir:c.dir,name:c.name,dmg:c.dmg,crit:c.crit,kb:c.kb,mech}:null}).filter(Boolean);
 }
 function mechRows(hits){
   const o={};for(const c of hits){const x=(o[c.mech]??={mech:c.mech,name:MECH_NAME[c.mech]||c.mech,out:0,outHits:0,outCrits:0,outBest:0,kb:0,inc:0,incHits:0,incBest:0});
