@@ -341,9 +341,9 @@ function enhancePanels(root){
   });
 }
 /* Match detail is long: below the hero and the Match Timeline, its panels are split into tabs. */
-const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
+const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["uptime","Uptime"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
 const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used)/.test(t)?'damage'
-  :/^(Shields|Healing)/.test(t)?'heal':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
+  :/^(Shields|Healing)/.test(t)?'heal':/^Uptime/.test(t)?'uptime':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
 function organizeMatch(){
   if(VIEW!=='match')return;const v=$('#view'),at=$('#atPanel'),hero=v.firstElementChild;
   const panels=[...v.querySelectorAll('section.panel, #combatHost > div')].filter(e=>e!==at&&e!==hero&&(e.parentElement===v||e.parentElement?.id==='combatHost'));
@@ -983,8 +983,73 @@ function drawCC(m){
     {k:'skill',label:'Skill',l:1},{k:'from',label:'From',l:1,fmt:(v,r)=>`${esc(v||'')} <span class="dim">${esc(r.fromJob||'')}</span>`}],
     {sort:'t',dir:1,noscroll:1,limit:100000,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r.t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
 }
+/* ─────────── Uptime & downtime ───────────
+   You count as "active" for WIN seconds after each hit you land on an enemy (GCD-ish). Each life runs from the match start
+   (or from your first action after respawning) to your death or the end of the match. Dead time is not counted. */
+function uptimeAnalysis(m,win,npc){
+  const C=m.combat;if(!C)return null;const end=m.durationSec||Math.max(0,...C.map(c=>c.t));
+  const hits=[];let lastSeq=null;
+  for(const c of C){if(c.dir!=='out'||c.kind!=='action'||c.pet)continue;if(c.otherPlayer===false&&!npc)continue;if(!(c.dmg||c.shield||c.miss||c.invuln))continue;
+    if(c.seq&&c.seq===lastSeq)continue;lastSeq=c.seq;hits.push({t:c.t,dmg:(c.dmg||0),name:c.name})}
+  hits.sort((a,b)=>a.t-b.t);
+  const deaths=C.filter(c=>c.kind==='death'&&c.dir==='in').map(c=>c.t).sort((a,b)=>a-b);
+  const mine=C.filter(c=>(c.dir==='self'||c.dir==='out')&&c.kind==='action').map(c=>c.t).sort((a,b)=>a-b);
+  const lives=[];let start=0;
+  const pushLife=(s,e,died)=>{if(e<=s)return;const hs=hits.filter(h=>h.t>=s&&h.t<=e);
+    let up=0,gaps=[],cur=s,any=false;const first=hs.length?hs[0].t-s:null;
+    for(const h of hs){
+      if(h.t>cur+.01)gaps.push({from:cur,to:h.t,why:any?'between hits':(lives.length?'after respawn':'match start')});
+      const a=Math.max(h.t,cur),b=Math.min(h.t+win,e);if(b>a)up+=b-a;cur=Math.max(cur,b);any=true}
+    if(e>cur+.01)gaps.push({from:cur,to:e,why:!any?(died?'whole life, no hits':'no hits'):died?'before you died':'end of match'});
+    const len=e-s;lives.push({n:lives.length+1,s,e,len,died,hits:hs.length,dmg:sum(hs,h=>h.dmg),up,down:Math.max(0,len-up),rate:safeDiv(up,len),first,
+      gaps:gaps.map(g=>({...g,len:g.to-g.from,life:lives.length+1})),longest:Math.max(0,...gaps.map(g=>g.to-g.from))})};
+  for(const d of deaths){if(d<start)continue;pushLife(start,d,true);const back=mine.find(t=>t>d+1);start=back!=null?back:end;}
+  pushLife(start,end,false);
+  const dead=Math.max(0,end-sum(lives,l=>l.len));
+  return{lives,end,dead,up:sum(lives,l=>l.up),alive:sum(lives,l=>l.len),gaps:lives.flatMap(l=>l.gaps)};
+}
+function uptimeStrip(u,m){
+  // one bar across the whole match: green = active, grey = alive but not hitting, red = dead
+  const W=u.end||1,seg=(a,b,col,tip)=>`<div title="${tip}" style="position:absolute;left:${a/W*100}%;width:${Math.max(.15,(b-a)/W*100)}%;top:0;bottom:0;background:${col}"></div>`;
+  let h='';let last=0;
+  for(const l of u.lives){if(l.s>last)h+=seg(last,l.s,'rgba(208,69,63,.55)',`dead ${mmss(last)}–${mmss(l.s)}`);
+    h+=seg(l.s,l.e,'rgba(140,150,170,.28)',`life ${l.n}: ${mmss(l.s)}–${mmss(l.e)}`);last=l.e}
+  if(last<u.end)h+=seg(last,u.end,'rgba(208,69,63,.55)','dead');
+  // active spans
+  for(const l of u.lives){let prev=l.s;for(const g of l.gaps){if(g.from>prev)h+=seg(prev,g.from,'var(--good)','active');prev=g.to}if(l.e>prev)h+=seg(prev,l.e,'var(--good)','active')}
+  const ticks=[];for(let t=0;t<=W-20;t+=60)ticks.push(`<span style="position:absolute;left:${t/W*100}%;transform:translateX(${t?'-50%':'0'})">${mmss(t)}</span>`);
+  return `<div style="position:relative;height:18px;border-radius:3px;overflow:hidden;background:rgba(255,255,255,.04)">${h}</div>
+    <div class="dim" style="position:relative;height:14px;font-size:10.5px;margin-top:2px">${ticks.join('')}</div>
+    <div class="legend" style="margin-top:6px"><span><i class="dot" style="background:var(--good)"></i>hitting someone</span><span><i class="dot" style="background:rgba(140,150,170,.6)"></i>alive, not hitting anyone</span><span><i class="dot" style="background:rgba(208,69,63,.8)"></i>dead</span></div>`;
+}
+function drawUptime(m){
+  if(!$('#upTbl'))return;
+  $('#upWin').value=String(MD.upWin);$('#upWin').onchange=e=>{MD.upWin=+e.target.value;drawUptime(m)};
+  $('#upNpc').checked=!!MD.upNpc;$('#upNpc').onchange=e=>{MD.upNpc=e.target.checked;drawUptime(m)};
+  const u=uptimeAnalysis(m,MD.upWin,MD.upNpc);if(!u)return;
+  const idle=u.gaps.filter(g=>g.len>=5);
+  $('#upTiles').innerHTML=[["Uptime",pct(safeDiv(u.up,u.alive)),`${mmss(u.up)} hitting someone of ${mmss(u.alive)} alive`],
+    ["Downtime",mmss(u.alive-u.up),`alive but not hitting anyone`],["Time dead",mmss(u.dead),`${u.lives.filter(l=>l.died).length} death(s) · until your first action after each`],
+    ["Longest stretch without a hit",mmss(Math.max(0,...u.gaps.map(g=>g.len))),'while alive'],
+    ["Time to first hit",u.lives[0]?.first!=null?mmss(u.lives[0].first):'—','from the start of the match'],
+    ["Avg time to first hit after respawn",(()=>{const v=u.lives.slice(1).filter(l=>l.first!=null).map(l=>l.first);return v.length?mmss(sum(v)/v.length):'—'})(),'counted from your first action after respawning (e.g. Sprint)']]
+    .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`).join('');
+  $('#upStrip').innerHTML=uptimeStrip(u,m);
+  const rows=[...u.lives,{n:'Total',_total:1,s:0,e:u.end,len:u.alive,hits:sum(u.lives,l=>l.hits),dmg:sum(u.lives,l=>l.dmg),up:u.up,down:u.alive-u.up,rate:safeDiv(u.up,u.alive),
+    first:null,longest:Math.max(0,...u.gaps.map(g=>g.len)),died:false}];
+  table($('#upTbl'),rows,[{k:'n',label:'Life',l:1,fmt:(v,r)=>r._total?'<b>Total</b>':`#${v}`},
+    {k:'s',label:'From',fmt:(v,r)=>r._total?'':mmss(v)},{k:'e',label:'To',fmt:(v,r)=>r._total?'':`${mmss(v)} ${r.died?'<span style="color:var(--bad)">☠</span>':'<span class="dim">end</span>'}`},
+    {k:'len',label:'Alive',fmt:mmss},{k:'first',label:'First Hit After',fmt:v=>v==null?'':`${v.toFixed(1)}s`,title:'From the match start (life 1) or your first action after respawning'},
+    {k:'hits',label:'Hits'},{k:'dmg',label:'Damage',fmt:kfmt},
+    {k:'rate',label:'Uptime',fmt:v=>`${pct(v,0)}`+bar(v,1,'var(--good)'),heat:'hi'},{k:'up',label:'Hitting',fmt:mmss},{k:'down',label:'Not Hitting',fmt:mmss},
+    {k:'longest',label:'Longest Gap',fmt:v=>v?mmss(v):''}],{noscroll:1,limit:100000,sort:'__none',rowClass:r=>r._total?'teamrow':''});
+  table($('#upGaps'),idle,[{k:'from',label:'From',l:1,fmt:mmss},{k:'to',label:'To',fmt:mmss},{k:'len',label:'Without a Hit',def:1,fmt:v=>`<b>${v.toFixed(1)}s</b>`},
+    {k:'life',label:'Life',fmt:v=>`#${v}`},{k:'why',label:'When',l:1}],{limit:15,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);
+      if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,(r.from+r.to)/2);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
+  if(!idle.length)$('#upGaps').innerHTML='<div class="empty">No stretch of 5s or more without a hit.</div>';
+}
 /* ─────────── Match detail ─────────── */
-const MD={tab:(()=>{try{return localStorage.getItem('flp.mtab')||'overview'}catch(e){return'overview'}})(),totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
+const MD={upWin:3,upNpc:false,tab:(()=>{try{return localStorage.getItem('flp.mtab')||'overview'}catch(e){return'overview'}})(),totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
 function viewMatch(v){
   const m=SEL;if(!m){v.innerHTML='<div class="empty">Select a match.</div>';return}
   if(m.combatGz&&!m.combat){v.innerHTML='<section class="panel"><div class="empty">Unpacking combat log…</div></section>';
@@ -1498,6 +1563,12 @@ function drawCombat(m){
     <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your heals on yourself, by source</div><div id="hlSources"></div></div>
     <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Teammates you healed</div><div id="hlTargets"></div></div>
     <div><div class="dim" style="margin-bottom:4px">Healing you received from teammates</div><div id="hlReceived"></div></div></div></div></section>`:''}
+  ${C?`<section class="panel"><header><h2>Uptime &amp; Downtime</h2><div class="flex"><span class="dim">count as hitting for</span>
+      <select id="upWin"><option value="2">2s</option><option value="3">3s</option><option value="5">5s</option></select><span class="dim">after each hit</span>
+      <label class="dim"><input type="checkbox" id="upNpc"> include hits on objectives/NPCs</label></div></header>
+    <div class="body"><div class="tiles" id="upTiles"></div><div style="margin-top:12px" id="upStrip"></div>
+      <div class="dim" style="margin:14px 0 4px">Each life (resets when you die)</div><div id="upTbl"></div>
+      <div class="dim" style="margin:14px 0 4px">Every stretch of 5s or more without hitting anyone · click to see it on the timeline</div><div id="upGaps"></div></div></section>`:''}
   ${C&&(ccAnalysis(m)?.hits.length||ccAnalysis(m)?.blocked.length)?`<section class="panel"><header><h2>Crowd Control &amp; Purify</h2><span class="dim">how fast you Purified after a Stun, Heavy, Bind, Silence, Deep Freeze or Miracle of Nature · times include your ping · click a row to see it on the timeline</span></header>
     <div class="body"><div class="tiles" id="ccTiles"></div>
       <div class="grid2" style="margin-top:12px;align-items:start"><div id="ccHist"></div><div id="ccType"></div></div>
@@ -1542,7 +1613,7 @@ function drawCombat(m){
       {k:'targets',label:'Attackers'},{k:'hits',label:'Hits'},{k:'total',label:'Reflected',def:1,fmt:v=>fmt(v)},{k:'kills',label:'Kills'}],
       {noscroll:1,sort:'t',dir:1,onClick:r=>{MD.cast=r._c;if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r._c.t);drawAbilityTimeline(m,casts,deathsOf(C));showCast(m,r._c,casts);$('#atPanel').scrollIntoView({behavior:'smooth'})}});
     if(!refl.length)$('#srReflects').innerHTML='<div class="empty">No reflected damage recorded.</div>';}
-  drawCC(m);
+  drawCC(m);drawUptime(m);
   if($('#raTbl')){const uses=roleActionUses(m),drawUses=name=>{const us=uses.filter(u=>u.name===name&&!u.orphan);MD.raSel=name;
       $('#raUses').innerHTML=`<div class="dim" style="margin-bottom:4px">Every ${esc(name)} · click to see it on the timeline</div><div id="raUseTbl"></div>`;
       table($('#raUseTbl'),us.map(u=>({...u,_u:u,total:u.damage+u.heal+u.healDuring+u.shield,hl:u.heal+u.healDuring})),[{k:'t',label:'Time',l:1,fmt:mmss},{k:'targets',label:'Players Hit',fmt:v=>v||''},
