@@ -115,7 +115,15 @@ function loadReport(){
   if(window.FLSTATS_SAMPLE)return window.FLSTATS_SAMPLE;
   return {schema:1,plugin:"FLStats Plus",generated:new Date().toISOString(),mode:"history",matches:[]};
 }
-const R=loadReport();
+/* Defense in depth: reports can be merged from files other people send you, so strip the characters that could
+   break out of HTML (< > " `) from every string and every key before anything is drawn. FFXIV names never use them. */
+function cleanData(o){
+  if(typeof o==='string')return /[<>"`]/.test(o)?o.replace(/[<>"`]/g,''):o;
+  if(Array.isArray(o)){for(let i=0;i<o.length;i++)o[i]=cleanData(o[i]);return o}
+  if(o&&typeof o==='object'){for(const k of Object.keys(o)){const v=cleanData(o[k]);const ck=cleanData(k);if(ck!==k){delete o[k];o[ck]=v}else o[k]=v}return o}
+  return o;
+}
+const R=cleanData(loadReport());
 /* One template, two games: Frontline ("fl", default) and Rival Wings ("rw"). */
 const RW=R.game==='rw';
 const GAME=RW?'Rival Wings':'Frontline',PFX=RW?'RW':'FL';
@@ -176,7 +184,7 @@ const sum=(a,f)=>a.reduce((x,y)=>x+(f?f(y):y),0);
 const safeDiv=(a,b)=>b?a/b:NaN;
 function bar(v,max,color){return `<span class="bar"><i style="width:${max?Math.min(100,v/max*100).toFixed(1):0}%;background:${color}"></i></span>`}
 function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();}
-function csvRow(a){return a.map(c=>{c=c==null?"":String(c);return /[",\n]/.test(c)?`"${c.replace(/"/g,'""')}"`:c}).join(",")}
+function csvRow(a){return a.map(c=>{const num=typeof c==='number';c=c==null?"":String(c);if(!num&&/^[=+\-@\t\r]/.test(c))c="'"+c;return /[",\n]/.test(c)?`"${c.replace(/"/g,'""')}"`:c}).join(",")}
 const tip=$('#tip');
 function showTip(e,html){tip.innerHTML=html;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-330)+'px';tip.style.top=(e.clientY+14)+'px'}
 function hideTip(){tip.style.display='none'}
@@ -714,7 +722,10 @@ function viewCombat(v,ms){
       {k:'opp',label:'Oppressor',fmt:sh('opp')},{k:'justice',label:'Brute Justice',fmt:sh('justice')},{k:'chaser',label:'Cruise Chaser',fmt:sh('chaser')},
       ...(S('cannon')?[{k:'cannon',label:'Steam Cannons',fmt:sh('cannon')}]:[]),{k:'npc',label:'Mammets & NPCs',fmt:sh('npc')},{k:'youFoot',label:'You on Foot',fmt:kfmt},{k:'youMech',label:'You in Mechs',fmt:kfmt}],{noscroll:1});}
   (async()=>{const list=withLog.filter(m=>m.combat||m.combatGz);let done=0;
-    for(const m of list){if(!m.combat){await ensureCombat(m);done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
+    // unpack one log at a time, keep only the totals, and let the full log go again so big histories stay light on memory
+    for(const m of list){if(!m.combat){await ensureCombat(m);roleActionUses(m);mechHits(m);
+      if(m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}
+      done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
     if($('#cMV')){const hits=list.flatMap(mechHits);
       if(hits.length){$('#cMVnote').textContent=`${list.filter(m=>mechHits(m).length).length} match(es) with mech fights`;table($('#cMV'),mechRows(hits),mechCols,{noscroll:1})}
@@ -736,7 +747,7 @@ function ensureCombat(m){
   if(_unpacking.has(m))return _unpacking.get(m);
   const p=(async()=>{const bin=Uint8Array.from(atob(m.combatGz),c=>c.charCodeAt(0));
     const txt=await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    m.combat=JSON.parse(txt);})().catch(e=>{console.error('could not unpack combat log',e);m.combatGz=null});
+    m.combat=cleanData(JSON.parse(txt));})().catch(e=>{console.error('could not unpack combat log',e);m.combatGz=null});
   _unpacking.set(m,p);return p;
 }
 /* ─────────── Role actions ─────────── */
@@ -1428,6 +1439,7 @@ $('#mergeFile').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;const text=await f.text();let rep=null;
   try{if(f.name.endsWith('.json'))rep=JSON.parse(text);else{const doc=new DOMParser().parseFromString(text,'text/html');rep=JSON.parse(doc.getElementById('report-data').textContent)}}catch(err){alert('Could not read that file: '+err.message);return}
   if(!rep?.matches){alert('That file is not an FLStats Plus export.');return}
+  cleanData(rep);
   if((rep.game==='rw')!==RW){alert(`That file is a ${rep.game==='rw'?'Rival Wings':'Frontline'} export and this is a ${GAME} report, so they can't be merged.`);return}
   const have=new Map(ALL.map(m=>[m._key,m]));let added=0,enriched=0;
   for(const raw of rep.matches){const m=prep(raw),ex=have.get(m._key);
@@ -1435,12 +1447,13 @@ $('#mergeFile').onchange=async e=>{
     // same match seen by another character/database: keep ours, fill in missing data
     if(!ex.teamPoints&&m.teamPoints){ex.teamPoints=m.teamPoints;enriched++}
     if(!ex.combat&&!ex.combatGz&&(m.combat||m.combatGz)&&m.localPlayer===ex.localPlayer){ex.combat=m.combat;ex.combatGz=m.combatGz;ex.combatSummary=m.combatSummary;enriched++}}
-  ALL.sort((a,b)=>a._t-b._t);buildFilters();refresh();e.target.value='';
+  ALL.sort((a,b)=>a._t-b._t);buildFilters();setSubtitle();refresh();e.target.value='';
   alert(`Merged ${f.name}: ${added} new match(es), ${enriched} enriched. Duplicates (same map & start minute) were skipped.`);
 };
 
 /* ═══════════════════════════ boot ═══════════════════════════ */
-$('#subtitle').textContent=`${ALL.length} ${GAME} match${ALL.length===1?'':'es'}${ALL.length?` · ${dt(ALL[0]._t)} → ${dt(ALL[ALL.length-1]._t)}`:''}`;
+function setSubtitle(){$('#subtitle').textContent=`${ALL.length} ${GAME} match${ALL.length===1?'':'es'}${ALL.length?` · ${dt(ALL[0]._t)} → ${dt(ALL[ALL.length-1]._t)}`:''}`;}
+setSubtitle();
 $('#footer').textContent=`${R.plugin||'FLStats Plus'} · generated ${dt(R.generated)} · self-contained report, works offline · based on PvP Tracker (PvpStats) by SaMo`;
 if(R.mode==="match")SEL=ALL[ALL.length-1];
 // optional: open a given match (and cast) on load — {"open":{"match":"<id>|latest","castT":303}}

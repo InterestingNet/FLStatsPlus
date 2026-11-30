@@ -124,7 +124,7 @@ def make_match(i, start, with_combat, demo=False):
                "Marksman's Spite": 1, "Wildfire": 1, "Toxikon II": 6, "Pneuma": 8, "Phlegma III": 4}
         x, z = random.uniform(-80, 80), random.uniform(-80, 80)
         while t < dur:
-            avail = [sk for sk in skills if ready[sk[0]] <= t]
+            avail = [sk for sk in skills if ready[sk[0]] <= t] or [min(skills, key=lambda sk: ready[sk[0]])]
             big = [sk for sk in avail if sk[2] >= 10]
             name, pot, cd = random.choice(big) if big and random.random() < .45 else random.choice([sk for sk in avail if sk[2] < 10] or avail)
             ready[name] = t + cd

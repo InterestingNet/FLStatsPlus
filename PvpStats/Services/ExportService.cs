@@ -828,6 +828,8 @@ internal class ExportService {
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             _ => v.ToString() ?? "",
         };
+        // a text cell starting with = + - @ would run as a formula in Excel: make it plain text
+        if(v is string && s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
         return s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
     }));
 

@@ -108,6 +108,9 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
     // entity id → NPC info, or null for players / pets / anything we don't track
     private readonly Dictionary<uint, NpcInfo?> _npcInfo = [];
     private readonly Dictionary<uint, byte> _npcLastPct = [];
+    // hard limits so a very long or very busy match can't grow the saved data without bound
+    private const int MaxNpcBuckets = 20000;
+    private const int MaxNpcHpSamples = 20000;
 
     /// <summary>Also record every hit on non-player targets the game sends you (Rival Wings). Call after <see cref="Start"/>.</summary>
     public void StartNpcTracking(List<NpcDamageBucket> sink, List<NpcHpSample> hpSink) {
@@ -238,6 +241,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             lock(_lock) {
                 if(_npcSink == null) return;
                 if(!_npcBuckets.TryGetValue(key, out var b)) {
+                    if(_npcBuckets.Count >= MaxNpcBuckets) return;
                     b = new NpcDamageBucket { TargetId = targetId, TargetNameId = info.NameId, TargetName = info.Name, TargetMaxHp = info.MaxHp, Source = source.Value, Machina = machina, Minute = minute };
                     _npcBuckets[key] = b;
                     _npcSink.Add(b);
@@ -277,7 +281,8 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
         if(_npcLastPct.TryGetValue(targetId, out var last) && last == pct) return;
         _npcLastPct[targetId] = pct;
         lock(_lock) {
-            _npcHpSink?.Add(new NpcHpSample { Timestamp = DateTime.UtcNow, TargetId = targetId, Percent = pct });
+            if(_npcHpSink == null || _npcHpSink.Count >= MaxNpcHpSamples) return;
+            _npcHpSink.Add(new NpcHpSample { Timestamp = DateTime.UtcNow, TargetId = targetId, Percent = pct });
         }
     }
 
