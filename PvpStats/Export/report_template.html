@@ -850,7 +850,7 @@ function ccAnalysis(m){
   const win=h=>h.types.some(t=>t==='Heavy'||t==='Bind')&&!h.types.some(t=>t!=='Heavy'&&t!=='Bind')?PURIFY_WINDOW:4;
   for(const h of hits){const p=purifies.find(t=>t>=h.t-.05&&t-h.t<=win(h));
     if(p!=null){h.purify=p;h.reaction=Math.max(0,p-h.t);used.add(p)}
-    else h.died=myDeaths.some(d=>d>=h.t&&d-h.t<=win(h))}
+    else{const d=myDeaths.find(d=>d>=h.t&&d-h.t<=win(h));if(d!=null){h.died=true;h.deathT=d}}}
   const pre=purifies.filter(p=>!used.has(p)&&!hits.some(h=>p>=h.t&&p-h.t<=PURIFY_WINDOW)).length;
   return m._cc={hits,purifies:purifies.length,preemptive:pre};
 }
@@ -858,13 +858,14 @@ function ccStats(hits){
   const rs=hits.filter(h=>h.reaction!=null).map(h=>h.reaction).sort((a,b)=>a-b);
   return{n:hits.length,purified:rs.length,rate:safeDiv(rs.length,hits.length),avg:rs.length?sum(rs)/rs.length:null,med:rs.length?rs[Math.floor(rs.length/2)]:null,
     fast:rs.length?rs[0]:null,slow:rs.length?rs[rs.length-1]:null,died:hits.filter(h=>h.died).length,
+    deaths:new Set(hits.filter(h=>h.died).map(h=>(h.m?h.m._key:'')+'|'+h.deathT)).size,
     buckets:[.5,1,1.5,2,3,Infinity].map((hi,i,arr)=>({lo:i?arr[i-1]:0,hi,n:rs.filter(r=>r>=(i?arr[i-1]:0)&&r<hi).length}))}
 }
 const secTxt=v=>v==null?'—':`${v.toFixed(2)}s`;
 function ccTiles(st,purifies,pre){
   return [["Crowd control taken",fmt(st.n),'Stun, Heavy, Bind, Silence, Deep Freeze, Miracle of Nature'],["Purified",pct(st.rate),`${st.purified} of ${st.n}`],
     ["Average time to Purify",secTxt(st.avg),`median ${secTxt(st.med)}`],["Fastest",secTxt(st.fast),`slowest ${secTxt(st.slow)}`],
-    ["Purify uses",fmt(purifies),`${pre} with no crowd control just before (pre-emptive or other)`],["Died while crowd-controlled",fmt(st.died),'not Purified, KO\'d within 6s']]
+    ["Purify uses",fmt(purifies),`${pre} with no crowd control just before (pre-emptive or other)`],["Deaths while crowd-controlled",fmt(st.deaths),`KO'd before Purifying (${fmt(st.died)} crowd control${st.died===1?'':'s'})`]]
     .map(([k,v,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`).join('');
 }
 function ccHistogram(st){
@@ -874,17 +875,20 @@ function ccHistogram(st){
      <div class="dim" style="font-size:11px">${b.hi===Infinity?`${b.lo}s+`:`${b.lo}–${b.hi}s`}<br><b>${b.n}</b></div></div>`).join('')}</div>`;
 }
 const ccTypeCols=[{k:'type',label:'Crowd Control',l:1},{k:'n',label:'Times',def:1},{k:'rate',label:'Purified',fmt:v=>pct(v),heat:'hi'},
-  {k:'avg',label:'Avg Time',fmt:secTxt,heat:'lo'},{k:'med',label:'Median',fmt:secTxt},{k:'fast',label:'Fastest',fmt:secTxt},{k:'died',label:'Died Before Purify',fmt:v=>v||''}];
+  {k:'avg',label:'Avg Time',fmt:secTxt,heat:'lo'},{k:'med',label:'Median',fmt:secTxt},{k:'fast',label:'Fastest',fmt:secTxt},{k:'died',label:'Died',fmt:v=>v||'',title:'Times you were KO\'d before you Purified it'}];
 function ccByType(hits){const o={};for(const h of hits)for(const t of h.types)(o[t]??=[]).push(h);return Object.entries(o).map(([type,l])=>({type,...ccStats(l)}))}
 function ccBySkill(hits){const o={};for(const h of hits)(o[h.skill]??=[]).push(h);return Object.entries(o).map(([skill,l])=>({skill,types:[...new Set(l.flatMap(h=>h.types))].join(', '),...ccStats(l)}))}
 function drawCC(m){
   if(!$('#ccTbl'))return;const a=ccAnalysis(m);if(!a)return;const st=ccStats(a.hits);
   $('#ccTiles').innerHTML=ccTiles(st,a.purifies,a.preemptive);$('#ccHist').innerHTML=st.purified?ccHistogram(st):'';
   table($('#ccType'),ccByType(a.hits),ccTypeCols,{noscroll:1});
-  table($('#ccTbl'),a.hits,[{k:'t',label:'Time',l:1,fmt:mmss},{k:'types',label:'Crowd Control',l:1,fmt:v=>esc(v.join(' + '))},{k:'skill',label:'Skill',l:1},
-    {k:'from',label:'From',l:1,fmt:(v,r)=>`${esc(v||'')} <span class="dim">${esc(r.fromJob||'')}</span>`},
-    {k:'reaction',label:'Purified After',fmt:(v,r)=>v!=null?`<b>${secTxt(v)}</b>`:r.died?'<span style="color:var(--bad)">died</span>':'<span class="dim">not purified</span>'}],
-    {sort:'t',dir:1,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r.t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
+  const slowest=Math.max(2,...a.hits.map(h=>h.reaction||0));
+  table($('#ccTbl'),a.hits,[{k:'t',label:'Time',l:1,fmt:mmss},{k:'types',label:'Crowd Control',l:1,fmt:v=>`<b>${esc(v.join(' + '))}</b>`},
+    {k:'reaction',label:'Purified After',l:1,title:'Time from the crowd control landing to your Purify',
+      fmt:(v,r)=>v!=null?`<span style="display:inline-block;width:52px"><b>${secTxt(v)}</b></span><span style="display:inline-block;vertical-align:middle;height:8px;border-radius:4px;width:${Math.round(v/slowest*140)+2}px;background:${v<1?'var(--good)':v<2?'var(--gold)':'var(--bad)'}"></span>`
+        :r.died?'<span style="color:var(--bad)">died before Purify</span>':'<span class="dim">not purified</span>'},
+    {k:'skill',label:'Skill',l:1},{k:'from',label:'From',l:1,fmt:(v,r)=>`${esc(v||'')} <span class="dim">${esc(r.fromJob||'')}</span>`}],
+    {sort:'t',dir:1,noscroll:1,limit:100000,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r.t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
 }
 /* ─────────── Match detail ─────────── */
 const MD={totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
@@ -1402,7 +1406,9 @@ function drawCombat(m){
     <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Teammates you healed</div><div id="hlTargets"></div></div>
     <div><div class="dim" style="margin-bottom:4px">Healing you received from teammates</div><div id="hlReceived"></div></div></div></div></section>`:''}
   ${C&&ccAnalysis(m)?.hits.length?`<section class="panel"><header><h2>Crowd Control &amp; Purify</h2><span class="dim">how fast you Purified after a Stun, Heavy, Bind, Silence, Deep Freeze or Miracle of Nature · times include your ping · click a row to see it on the timeline</span></header>
-    <div class="body"><div class="tiles" id="ccTiles"></div><div class="grid2" style="margin-top:12px"><div><div id="ccHist"></div><div style="margin-top:10px" id="ccType"></div></div><div id="ccTbl"></div></div></div></section>`:''}
+    <div class="body"><div class="tiles" id="ccTiles"></div>
+      <div class="grid2" style="margin-top:12px;align-items:start"><div id="ccHist"></div><div id="ccType"></div></div>
+      <div class="dim" style="margin:14px 0 4px">Every time you were crowd-controlled</div><div id="ccTbl"></div></div></section>`:''}
   ${C&&roleActionUses(m).length?`<section class="panel"><header><h2>Role Actions</h2><span class="dim">your PvP role action · hover a column for what it counts · click a row for every use</span></header>
     <div class="body"><div id="raTbl"></div><div id="raUses" style="margin-top:12px"></div></div></section>`:''}
   <section class="panel"><header><h2>Biggest Casts</h2><span class="dim">every target a single cast hit, added together · click for the breakdown</span></header><div class="body" id="topCasts"></div></section>
