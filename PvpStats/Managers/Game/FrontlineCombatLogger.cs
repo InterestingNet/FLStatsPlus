@@ -773,7 +773,7 @@ internal unsafe class FrontlineCombatLogger : IDisposable {
             var target = _plugin.ObjectTable.CreateObjectReference(targetObj);
             var source = sourceIsSelf && !fromPet ? _plugin.ObjectTable.LocalPlayer : _plugin.ObjectTable.SearchByEntityId(sourceEntityId);
 
-            var info = statusId != 0 ? StatusInfo(statusId) : (kind == 3 ? "Damage over time (several)" : "Healing over time (several)", 0u);
+            (string Name, uint Icon) info = statusId != 0 ? StatusInfo(statusId) : (kind == 3 ? "Damage over time (several)" : "Healing over time (several)", 0u);
             if(combined) info.Name += " (combined tick)";
             var entry = new CombatLogEntry {
                 Timestamp = DateTime.UtcNow,
