@@ -772,13 +772,15 @@ function viewCombat(v,ms){
       if(m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}
       done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
-    if($('#cCC')){const per=list.map(m=>({m,a:ccAnalysis(m)})).filter(x=>x.a),hits=per.flatMap(x=>x.a.hits.map(h=>({...h,m:x.m})));
+    if($('#cCC')){const per=list.map(m=>({m,a:ccAnalysis(m)})).filter(x=>x.a),hits=per.flatMap(x=>x.a.hits.map(h=>({...h,m:x.m}))),blocked=per.flatMap(x=>x.a.blocked);
       if(!hits.length)$('#cCC').innerHTML='<div class="empty">No crowd control on you recorded yet.</div>';
       else{const st=ccStats(hits);$('#cCCnote').textContent=`${per.length} match(es) · times include your ping`;
-        $('#cCC').innerHTML=`<div class="tiles">${ccTiles(st,sum(per,x=>x.a.purifies),sum(per,x=>x.a.preemptive))}</div>
+        $('#cCC').innerHTML=`<div class="tiles">${ccTiles(st,sum(per,x=>x.a.purifies),sum(per,x=>x.a.preemptive))}${blockedTile(blocked,hits.length)}</div>
+          <div class="dim" style="margin:14px 0 4px">Crowd control that didn't land on you</div><div id="cCCblocked"></div>
           <div class="grid2" style="margin-top:12px"><div>${ccHistogram(st)}<div style="margin-top:10px" id="cCCtype"></div></div><div><div class="dim" style="margin-bottom:4px">By enemy skill</div><div id="cCCskill"></div></div></div>
           <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Per match (click to open)</div><div id="cCCmatch"></div></div>`;
         table($('#cCCtype'),ccByType(hits),ccTypeCols,{noscroll:1});
+        table($('#cCCblocked'),blockedRows(blocked),blockCols,{noscroll:1,sort:'__none'});
         table($('#cCCskill'),ccBySkill(hits),[{k:'skill',label:'Skill',l:1},{k:'types',label:'Applies',l:1},...ccTypeCols.slice(1)]);
         table($('#cCCmatch'),per.map(({m,a})=>({m,date:m._t,map:m.mapName,job:m._you?.job,...ccStats(a.hits)})).filter(r=>r.n),
           [{k:'date',label:'Date',l:1,fmt:dt},{k:'map',label:'Map',l:1},{k:'job',label:'Job',l:1},...ccTypeCols.slice(1)],{sort:'date',onClick:r=>openMatch(r.m)});}}
@@ -863,6 +865,17 @@ const raCols=(agg)=>[{k:'name',label:'Role Action',l:1,fmt:(v,r)=>`${esc(v)} <sp
 const CC_NAMES=["Stun","Heavy","Bind","Silence","Deep Freeze","Miracle of Nature"];
 const CC_FALLBACK={1343:"Stun",1344:"Heavy",1345:"Bind",1347:"Silence",3085:"Miracle of Nature"};
 const PURIFY_WINDOW=6;
+/* Enemy skills that put crowd control on you (learned from real matches; more are learned from each log). */
+const CC_SKILLS={"Silent Nocturne":["Silence"],"Repelling Shot":["Bind"],"Gravity II":["Heavy","Bind"],"Intervene":["Stun"],"Afflatus Purgation":["Stun"],
+  "Mountain Buster":["Stun"],"Primal Rend":["Stun"],"Miracle of Nature":["Miracle of Nature"],"Resolution":["Silence"],"Hyosetsu":["Bind"],"Grim Swathe":["Heavy"],
+  "Lethargy":["Heavy"],"Air Anchor":["Stun","Bind"],"Phlegma III":["Bind"],"Fated Brand":["Heavy"],"Blota":["Heavy"],"Salt and Darkness":["Bind"],"Mineuchi":["Stun"],
+  "Holy Sheltron":["Heavy"],"Forked Raiju":["Stun"],"Vice of Thorns":["Stun"],"Oracle":["Stun"],"Retribution of the Madeen":["Stun"],"Fleeting Raiju":["Stun"],
+  "Terminal Trigger":["Stun"],"Mog of the Ages":["Silence"],"World-swallower":["Heavy"],"Primal Wrath":["Bind"],"Lemure's Slice":["Bind"],"Hollow Nozuchi":["Heavy"]};
+/* What stops crowd control from landing.
+   Timed (everything while it lasts, from your own action): Purify's Resilience 2s, Meikyo Shisui 3s, Swift 4s, Snake Scales' Hardened Scales 4s, Guard 5s.
+   One-shot (the next one, from you or an ally): Aquaveil 10s, The Warden's Paean 10s, Meisui 12s, Seraphism 20s. */
+const PROTECT_TIMED={"Purify":["Resilience",2],"Meikyo Shisui":["Meikyo Shisui",3],"Swift":["Swift",4],"Snake Scales":["Hardened Scales",4],"Guard":["Guard",5]};
+const PROTECT_ONCE={"Aquaveil":10,"the Warden's Paean":10,"The Warden's Paean":10,"Meisui":12,"Seraphism":20};
 function ccAnalysis(m){
   if(m._cc)return m._cc;if(!m.combat)return null;
   const names=m.statuses||{},ccOf=id=>{const n=names[id]||CC_FALLBACK[id];return CC_NAMES.includes(n)?n:null};
@@ -882,7 +895,26 @@ function ccAnalysis(m){
     if(p!=null){h.purify=p;h.reaction=Math.max(0,p-h.t);used.add(p)}
     else{const d=myDeaths.find(d=>d>=h.t&&d-h.t<=win(h));if(d!=null){h.died=true;h.deathT=d}}}
   const pre=purifies.filter(p=>!used.has(p)&&!hits.some(h=>p>=h.t&&p-h.t<=PURIFY_WINDOW)).length;
-  return m._cc={hits,purifies:purifies.length,preemptive:pre};
+  // learn: any skill that just put crowd control on you is a crowd-control skill
+  for(const h of hits){const k=CC_SKILLS[h.skill]??=[];for(const t of h.types)if(!k.includes(t))k.push(t)}
+  // ── crowd control that didn't land: a crowd-control skill hit you but the game reported the status as resisted ──
+  const nm=id=>names[id]||'';
+  const shields=[],timed=[];  // one-shot protections on you {t,kind,dur,used}; timed protections from your own actions {t,kind,dur}
+  for(const c of C){if(c.kind!=='action')continue;
+    if(c.dir==='self'&&PROTECT_TIMED[c.name]){const[k,d]=PROTECT_TIMED[c.name];if(!timed.length||timed[timed.length-1].kind!==k||c.t-timed[timed.length-1].t>.5)timed.push({t:c.t,kind:k,dur:d})}
+    if((c.dir==='in'||c.dir==='self')&&PROTECT_ONCE[c.name]!=null){
+      // The Warden's Paean only leaves a barrier when it had nothing to remove (status 3143); otherwise it just cleansed you
+      if(/Warden's Paean/.test(c.name)&&c.statuses&&!c.statuses.includes(3143)&&!c.statuses.some(sid=>/Warden's Paean/.test(nm(sid))))continue;
+      const kind=c.name.replace(/^the /,'The ');if(!shields.some(x=>x.kind===kind&&Math.abs(x.t-c.t)<.5))shields.push({t:c.t,kind,dur:PROTECT_ONCE[c.name],used:false})}}
+  const blocked=[];let lastSeq=null;
+  for(const c of C){if(c.dir!=='in'||c.kind!=='action'||!c.statusResisted||!CC_SKILLS[c.name])continue;
+    if(c.seq&&c.seq===lastSeq)continue;lastSeq=c.seq;
+    let by=null;
+    const tm=timed.filter(x=>c.t>=x.t-.05&&c.t-x.t<=x.dur+.25).pop();
+    if(tm)by=tm.kind;
+    else{const sh=shields.find(x=>!x.used&&c.t>=x.t-.05&&c.t-x.t<=x.dur+.25);if(sh){sh.used=true;by=sh.kind}}
+    blocked.push({t:c.t,types:[...CC_SKILLS[c.name]],skill:c.name,from:c.other,fromJob:c.otherJob,by:by||'Other',blocked:true})}
+  return m._cc={hits,purifies:purifies.length,preemptive:pre,blocked};
 }
 function ccStats(hits){
   const rs=hits.filter(h=>h.reaction!=null).map(h=>h.reaction).sort((a,b)=>a-b);
@@ -906,17 +938,26 @@ function ccHistogram(st){
 }
 const ccTypeCols=[{k:'type',label:'Crowd Control',l:1},{k:'n',label:'Times',def:1},{k:'rate',label:'Purified',fmt:v=>pct(v),heat:'hi'},
   {k:'avg',label:'Avg Time',fmt:secTxt,heat:'lo'},{k:'med',label:'Median',fmt:secTxt},{k:'fast',label:'Fastest',fmt:secTxt},{k:'died',label:'Died',fmt:v=>v||'',title:'Times you were KO\'d before you Purified it'}];
+const BLOCK_ORDER=["Resilience","Meikyo Shisui","Swift","Hardened Scales","Guard","Aquaveil","The Warden's Paean","Meisui","Seraphism","Other"];
+const BLOCK_LABEL={Resilience:"Resilience (your Purify)","Meikyo Shisui":"Meikyo Shisui (yours)",Swift:"Swift (yours)","Hardened Scales":"Snake Scales (yours)",Guard:"Guard (yours)",Aquaveil:"Aquaveil",
+  "The Warden's Paean":"The Warden's Paean",Meisui:"Meisui",Seraphism:"Seraphism",Other:"Other (e.g. landing, a job effect we don't know yet)"};
+function blockedRows(bl){const o={};for(const b of bl){const x=(o[b.by]??={by:b.by,label:BLOCK_LABEL[b.by],n:0,types:{}});x.n++;for(const t of b.types)x.types[t]=(x.types[t]||0)+1}
+  return BLOCK_ORDER.filter(k=>o[k]).map(k=>({...o[k],typesTxt:Object.entries(o[k].types).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`${t} ${n}`).join(' · ')}))}
+const blockCols=[{k:'label',label:'Blocked By',l:1},{k:'n',label:'Times',def:1},{k:'typesTxt',label:'What It Would Have Been',l:1}];
+function blockedTile(bl,taken){const r=blockedRows(bl);
+  return `<div class="tile"><div class="k">Crowd control blocked</div><div class="v" style="color:var(--good)">${fmt(bl.length)}</div><div class="s">${pct(safeDiv(bl.length,bl.length+taken),0)} of crowd control aimed at you · ${r.map(x=>`${x.by==='Other'?'other':x.by} ${x.n}`).join(' · ')||'none'}</div></div>`}
 function ccByType(hits){const o={};for(const h of hits)for(const t of h.types)(o[t]??=[]).push(h);return Object.entries(o).map(([type,l])=>({type,...ccStats(l)}))}
 function ccBySkill(hits){const o={};for(const h of hits)(o[h.skill]??=[]).push(h);return Object.entries(o).map(([skill,l])=>({skill,types:[...new Set(l.flatMap(h=>h.types))].join(', '),...ccStats(l)}))}
 function drawCC(m){
   if(!$('#ccTbl'))return;const a=ccAnalysis(m);if(!a)return;const st=ccStats(a.hits);
-  $('#ccTiles').innerHTML=ccTiles(st,a.purifies,a.preemptive);$('#ccHist').innerHTML=st.purified?ccHistogram(st):'';
+  $('#ccTiles').innerHTML=ccTiles(st,a.purifies,a.preemptive)+blockedTile(a.blocked,a.hits.length);
+  if($('#ccBlocked')){table($('#ccBlocked'),blockedRows(a.blocked),blockCols,{noscroll:1,sort:'__none'});if(!a.blocked.length)$('#ccBlocked').innerHTML='<div class="empty">No crowd control was blocked this match.</div>'}$('#ccHist').innerHTML=st.purified?ccHistogram(st):'';
   table($('#ccType'),ccByType(a.hits),ccTypeCols,{noscroll:1});
   const slowest=Math.max(2,...a.hits.map(h=>h.reaction||0));
-  table($('#ccTbl'),a.hits,[{k:'t',label:'Time',l:1,fmt:mmss},{k:'types',label:'Crowd Control',l:1,fmt:v=>`<b>${esc(v.join(' + '))}</b>`},
+  table($('#ccTbl'),[...a.hits,...a.blocked],[{k:'t',label:'Time',l:1,fmt:mmss},{k:'types',label:'Crowd Control',l:1,fmt:v=>`<b>${esc(v.join(' + '))}</b>`},
     {k:'reaction',label:'Purified After',l:1,title:'Time from the crowd control landing to your Purify',
       fmt:(v,r)=>v!=null?`<span style="display:inline-block;width:52px"><b>${secTxt(v)}</b></span><span style="display:inline-block;vertical-align:middle;height:8px;border-radius:4px;width:${Math.round(v/slowest*140)+2}px;background:${v<1?'var(--good)':v<2?'var(--gold)':'var(--bad)'}"></span>`
-        :r.died?'<span style="color:var(--bad)">died before Purify</span>':'<span class="dim">not purified</span>'},
+        :r.blocked?`<span style="color:var(--good)">blocked · ${esc(BLOCK_LABEL[r.by])}</span>`:r.died?'<span style="color:var(--bad)">died before Purify</span>':'<span class="dim">not purified</span>'},
     {k:'skill',label:'Skill',l:1},{k:'from',label:'From',l:1,fmt:(v,r)=>`${esc(v||'')} <span class="dim">${esc(r.fromJob||'')}</span>`}],
     {sort:'t',dir:1,noscroll:1,limit:100000,onClick:r=>{const C=m.combat||[],casts=groupCasts(C.filter(c=>c.dir==='out'),C);if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r.t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})}});
 }
@@ -1435,10 +1476,11 @@ function drawCombat(m){
     <div style="margin-top:12px"><div class="dim" style="margin-bottom:4px">Your heals on yourself, by source</div><div id="hlSources"></div></div>
     <div class="grid2" style="margin-top:12px"><div><div class="dim" style="margin-bottom:4px">Teammates you healed</div><div id="hlTargets"></div></div>
     <div><div class="dim" style="margin-bottom:4px">Healing you received from teammates</div><div id="hlReceived"></div></div></div></div></section>`:''}
-  ${C&&ccAnalysis(m)?.hits.length?`<section class="panel"><header><h2>Crowd Control &amp; Purify</h2><span class="dim">how fast you Purified after a Stun, Heavy, Bind, Silence, Deep Freeze or Miracle of Nature · times include your ping · click a row to see it on the timeline</span></header>
+  ${C&&(ccAnalysis(m)?.hits.length||ccAnalysis(m)?.blocked.length)?`<section class="panel"><header><h2>Crowd Control &amp; Purify</h2><span class="dim">how fast you Purified after a Stun, Heavy, Bind, Silence, Deep Freeze or Miracle of Nature · times include your ping · click a row to see it on the timeline</span></header>
     <div class="body"><div class="tiles" id="ccTiles"></div>
       <div class="grid2" style="margin-top:12px;align-items:start"><div id="ccHist"></div><div id="ccType"></div></div>
-      <div class="dim" style="margin:14px 0 4px">Every time you were crowd-controlled</div><div id="ccTbl"></div></div></section>`:''}
+      <div class="dim" style="margin:14px 0 4px">Crowd control that didn't land on you</div><div id="ccBlocked"></div>
+      <div class="dim" style="margin:14px 0 4px">Every crowd control aimed at you (including blocked ones)</div><div id="ccTbl"></div></div></section>`:''}
   ${C&&roleActionUses(m).length?`<section class="panel"><header><h2>Role Actions</h2><span class="dim">your PvP role action · hover a column for what it counts · click a row for every use</span></header>
     <div class="body"><div id="raTbl"></div><div id="raUses" style="margin-top:12px"></div></div></section>`:''}
   <section class="panel"><header><h2>Biggest Casts</h2><span class="dim">every target a single cast hit, added together · click for the breakdown</span></header><div class="body" id="topCasts"></div></section>
