@@ -31,6 +31,10 @@ nav button:hover:not(.on){border-color:var(--gold);color:var(--text)}
 .panel .body{padding:12px 14px}
 .msub{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:8px 10px;margin:0 0 12px;
   background:rgba(13,19,30,.96);backdrop-filter:blur(4px);border:1px solid var(--line);border-radius:4px}
+.xcar{background:none;border:1px solid var(--line);color:var(--gold2,#9cc3f0);width:18px;height:18px;line-height:14px;padding:0;margin-right:6px;border-radius:3px;cursor:pointer;font-size:10px;vertical-align:middle;display:inline-block}
+.xcar.xnone{border-color:transparent;cursor:default}.xcar:hover{border-color:var(--gold)}
+tr.xrow>td{background:rgba(79,143,217,.06);padding:8px 10px 10px 34px!important;text-align:left}
+.xtbl{width:auto;min-width:60%;font-size:12px}.xtbl th,.xtbl td{padding:3px 10px}
 .msub button{background:none;border:1px solid transparent;color:var(--dim);padding:5px 12px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px}
 .msub button:hover{color:var(--text);border-color:var(--line)}
 .msub button.on{color:var(--text);border-color:var(--gold);background:rgba(79,143,217,.16)}
@@ -213,6 +217,9 @@ function table(host,rows,cols,opt={}){
   // very long tables only draw the first rows until asked (Copy CSV still has every row)
   const LIMIT=opt.limit??250;let showAll=false;
   const idx=new Map(rows.map((r,i)=>[r,i]));
+  // opt.expand(row) → html shown under the row when its ▸ is clicked (null = nothing to show)
+  const open=new Set(),exp=opt.expand?new Map(rows.map(r=>[r,opt.expand(r)])):null;
+  const caret=(r,c0)=>exp&&c0&&exp.get(r)?`<button class="xcar" data-x="${idx.get(r)}" title="show the players">${open.has(idx.get(r))?'▾':'▸'}</button>`:(exp&&c0?'<span class="xcar xnone"></span>':'');
   const draw=()=>{
     const sorted=sortK==='__none'?[...rows]:[...rows].sort((a,b)=>{const x=a[sortK],y=b[sortK];if(x==null||Number.isNaN(x))return 1;if(y==null||Number.isNaN(y))return -1;return(x>y?1:x<y?-1:0)*dir});
     const ranges={};
@@ -221,12 +228,14 @@ function table(host,rows,cols,opt={}){
       const col=f>=.5?`rgba(95,184,122,${((f-.5)*2*.32).toFixed(3)})`:`rgba(200,90,90,${((.5-f)*2*.32).toFixed(3)})`;return ` style="background:${col}"`};
     wrap.innerHTML=`${opt.csv!==false?`<div class="flex" style="justify-content:flex-end;margin-bottom:4px"><button class="btn" data-csv>Copy CSV</button></div>`:''}
     <div class="${opt.noscroll?'':'scroll'}"><table><thead><tr>${cols.map(c=>`<th class="${c.l?'l':''}" data-k="${c.k}" title="${esc(c.title||'')}">${c.label}${c.k===sortK?(dir<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead>
-    <tbody>${(showAll?sorted:sorted.slice(0,LIMIT)).map((r,i)=>`<tr data-i="${idx.get(r)}" class="${opt.onClick?'click':''} ${opt.rowClass?opt.rowClass(r):''}">${cols.map(c=>`<td class="${c.l?'l':''}"${heat(c,r[c.k])}>${c.fmt?c.fmt(r[c.k],r):esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <tbody>${(showAll?sorted:sorted.slice(0,LIMIT)).map((r,i)=>`<tr data-i="${idx.get(r)}" class="${opt.onClick||(exp&&exp.get(r))?'click':''} ${opt.rowClass?opt.rowClass(r):''}">${cols.map((c,ci)=>`<td class="${c.l?'l':''}"${heat(c,r[c.k])}>${caret(r,ci===0)}${c.fmt?c.fmt(r[c.k],r):esc(r[c.k])}</td>`).join('')}</tr>${exp&&open.has(idx.get(r))?`<tr class="xrow"><td colspan="${cols.length}">${exp.get(r)}</td></tr>`:''}`).join('')}</tbody></table></div>
     ${rows.length?'':'<div class="empty">No data for the current filters.</div>'}
     ${!showAll&&sorted.length>LIMIT?`<div class="flex" style="justify-content:center;margin-top:6px"><button class="btn" data-more>Show all ${fmt(sorted.length)} rows (showing ${LIMIT})</button></div>`:''}`;
     const more=wrap.querySelector('[data-more]');if(more)more.onclick=()=>{showAll=true;draw()};
     wrap.querySelectorAll('th').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(k===sortK)dir*=-1;else{sortK=k;dir=-1}draw()});
-    if(opt.onClick)wrap.querySelectorAll('tbody tr').forEach(tr=>tr.onclick=()=>opt.onClick(rows[+tr.dataset.i],tr));
+    const tog=i=>{open.has(i)?open.delete(i):open.add(i);const y=scrollY;draw();scrollTo({top:y,behavior:'instant'})};
+    wrap.querySelectorAll('.xcar[data-x]').forEach(b=>b.onclick=e=>{e.stopPropagation();tog(+b.dataset.x)});
+    wrap.querySelectorAll('tbody tr[data-i]').forEach(tr=>{if(opt.onClick)tr.onclick=()=>opt.onClick(rows[+tr.dataset.i],tr);else if(exp&&exp.get(rows[+tr.dataset.i]))tr.onclick=()=>tog(+tr.dataset.i)});
     const cb=wrap.querySelector('[data-csv]');
     if(cb)cb.onclick=()=>{const text=[csvRow(cols.map(c=>c.label.replace(/<[^>]+>/g,''))),...sorted.map(r=>csvRow(cols.map(c=>{const v=r[c.k];return typeof v==='number'?(Number.isInteger(v)?v:v.toFixed(4)):(c.fmt?c.fmt(v,r).replace(/<[^>]+>/g,''):v)})))].join("\n");
       navigator.clipboard?.writeText(text).then(()=>{cb.textContent='Copied ✓';setTimeout(()=>cb.textContent='Copy CSV',1200)},()=>dl('table.csv',text,'text/csv'))};
@@ -482,6 +491,22 @@ function periodCombat(m){
   const top={};for(const[p,sk]of Object.entries(atk)){const e=Object.entries(sk).sort((a,b)=>b[1]-a[1])[0];if(e)top[p]={skill:e[0],dmg:e[1]}}
   return m._pc={pairs:{5:pairs(casts,5),10:pairs(casts,10)},inPairs:{5:pairs(inc,5,true),10:pairs(inc,10,true)},top};
 }
+/* Players behind each enemy skill used on you: {skill:{player:{job,team,hits,dmg,kills}}} for one match. */
+function skillUsers(m){
+  if(m._su)return m._su;const C=m.combat;if(!C)return null;const o={};
+  for(const r of C)if(r.dir==='in'&&r.kind!=='death'&&r.other){const x=((o[r.name]??={})[r.other]??={job:r.otherJob,team:r.otherTeam,hits:0,dmg:0,kills:0});
+    x.hits++;x.dmg+=r.dmg||0;if(r.kb)x.kills++}
+  return m._su=o}
+function mergeSkillUsers(list){const o={};
+  for(const su of list)for(const[sk,ps]of Object.entries(su||{}))for(const[p,x]of Object.entries(ps)){
+    const y=((o[sk]??={})[p+'|'+(x.job||'')]??={name:p,job:x.job,team:x.team,hits:0,dmg:0,kills:0,matches:0});y.hits+=x.hits;y.dmg+=x.dmg;y.kills+=x.kills;y.matches++;y.team=x.team||y.team}
+  return o}
+function topUsersHtml(users,multi){
+  const list=Object.entries(users||{}).map(([n,x])=>({...x,name:x.name||n})).sort((a,b)=>b.dmg-a.dmg||b.hits-a.hits);if(!list.length)return null;
+  const tot=sum(list,x=>x.dmg)||1,top=list.slice(0,10);
+  return `<div class="dim" style="margin-bottom:4px">Top ${top.length} of ${list.length} player${list.length>1?'s':''} who used it on you</div>
+   <table class="xtbl"><thead><tr><th class="l">#</th><th class="l">Player</th><th class="l">Job</th>${multi?'<th>Matches</th>':''}<th>Hits</th><th>Damage</th><th>Share</th><th>Killed You</th></tr></thead><tbody>
+   ${top.map((x,i)=>`<tr><td class="l dim">${i+1}</td><td class="l">${x.team?`<span class="t-${x.team}">●</span> `:''}${esc(x.name)}</td><td class="l">${esc(x.job||'')}</td>${multi?`<td>${x.matches}</td>`:''}<td>${fmt(x.hits)}</td><td>${kfmt(x.dmg)}</td><td>${pct(x.dmg/tot,0)}</td><td>${x.kills||''}</td></tr>`).join('')}</tbody></table>`}
 function mergePairs(list){const o={};
   for(const p of list)for(const[k,x]of Object.entries(p)){const y=(o[k]??={a:x.a,b:x.b,times:0,gap:0,dmg:0,kills:0,matches:0,actors:new Set()});
     y.times+=x.times;y.gap+=x.gap;y.dmg+=x.dmg;y.kills+=x.kills;y.matches++;(x.actors||[]).forEach(a=>y.actors.add(a))}
@@ -558,8 +583,10 @@ function viewPeriod(v,ms,kind){
     {k:'best',label:'Most in 1 Match',fmt:kfmt},{k:'topSkill',label:'Their Top Skill',l:1,fmt:v=>v?esc(v):'<span class="dim">—</span>'}];
   const drawWho=()=>table($('#pWho'),Object.values(who).map(x=>{const t=Object.entries(x.top).sort((a,b)=>b[1]-a[1])[0];return{...x,share:x.damage/totIn,topSkill:t?.[0]}}),whoCols,{limit:50});
   drawWho();
-  table($('#pSkIn'),Object.values(skIn).map(x=>({...x,avg:x.damage/Math.max(1,x.hits)})),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind&&r.kind!=='action'?` <span class="pill">${esc(r.kind)}</span>`:'')},
-    {k:'matches',label:'Matches'},{k:'hits',label:'Hits',title:'times it hit you'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:50});
+  let skUsers=null;
+  const drawSkIn=()=>table($('#pSkIn'),Object.values(skIn).map(x=>({...x,avg:x.damage/Math.max(1,x.hits)})),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind&&r.kind!=='action'?` <span class="pill">${esc(r.kind)}</span>`:'')},
+    {k:'matches',label:'Matches'},{k:'hits',label:'Hits',title:'times it hit you'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:50,...(skUsers?{expand:r=>topUsersHtml(skUsers[r.name],true)}:{})});
+  drawSkIn();
   table($('#pJobIn'),Object.values(jobIn).map(x=>({...x,players:x.players.size})),[{k:'job',label:'Enemy Job',l:1},{k:'players',label:'Players'},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'kills',label:'Killed You'}],{noscroll:1});
   const topRows=()=>logged.map(m=>{const src=(m.combatSummary.sources||[]).filter(r=>r.damage>0),t=[...src].sort((a,b)=>b.damage-a.damage)[0];if(!t)return null;
     const tot=sum(src,r=>r.damage);return{m,date:m._t,map:m.mapName,you:m._you?.job||'',name:t.name,job:t.job,team:t.team,damage:t.damage,share:t.damage/Math.max(1,tot),kills:t.killingBlows||0,deaths:m._you?.deaths,topSkill:m._pc?.top?.[t.name]?.skill}}).filter(Boolean);
@@ -571,12 +598,12 @@ function viewPeriod(v,ms,kind){
   // pairs need the full logs: read them one at a time, keep only what this view needs
   const token={};viewPeriod._token=token;
   (async()=>{const list=logged.filter(m=>m.combat||m.combatGz);
-    for(const m of list){if(!m._pc){const had=!!m.combat;await ensureCombat(m);periodCombat(m);if(!had&&m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}}
+    for(const m of list){if(!m._pc||!m._su){const had=!!m.combat;await ensureCombat(m);periodCombat(m);skillUsers(m);if(!had&&m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}}
       if(viewPeriod._token!==token)return}
     if(viewPeriod._token!==token||!$('#pPairs'))return;
     const withPc=list.filter(m=>m._pc);
     for(const m of withPc)for(const[p,t]of Object.entries(m._pc.top))if(who[p])who[p].top[t.skill]=(who[p].top[t.skill]||0)+t.dmg;
-    drawWho();drawTop();
+    drawWho();drawTop();skUsers=mergeSkillUsers(withPc.map(skillUsers));drawSkIn();
     const draw=()=>{const W=PD.win;
       if(!withPc.length){$('#pPairs').innerHTML=$('#pInPairs').innerHTML=`<div class="empty">The full combat log isn't embedded for these matches.</div>`;return}
       table($('#pPairs'),mergePairs(withPc.map(m=>m._pc.pairs[W])).filter(r=>r.times>=2),pairCols(false),{limit:60});
@@ -975,10 +1002,11 @@ function viewCombat(v,ms){
       ...(S('cannon')?[{k:'cannon',label:'Steam Cannons',fmt:sh('cannon')}]:[]),{k:'npc',label:'Mammets & NPCs',fmt:sh('npc')},{k:'youFoot',label:'You on Foot',fmt:kfmt},{k:'youMech',label:'You in Mechs',fmt:kfmt}],{noscroll:1});}
   (async()=>{const list=withLog.filter(m=>m.combat||m.combatGz);let done=0;
     // unpack one log at a time, keep only the totals, and let the full log go again so big histories stay light on memory
-    for(const m of list){if(!m.combat){await ensureCombat(m);roleActionUses(m);mechHits(m);ccAnalysis(m);
+    for(const m of list){if(!m.combat&&!m._su){await ensureCombat(m);roleActionUses(m);mechHits(m);ccAnalysis(m);skillUsers(m);
       if(m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}
       done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
+    {const su=mergeSkillUsers(list.map(skillUsers));table($('#cTaken'),deco(taken),skillCols(totT,'var(--bad)'),{expand:r=>topUsersHtml(su[r.name],true)})}
     if($('#cCC')){const per=list.map(m=>({m,a:ccAnalysis(m)})).filter(x=>x.a),hits=per.flatMap(x=>x.a.hits.map(h=>({...h,m:x.m}))),blocked=per.flatMap(x=>x.a.blocked);
       if(!hits.length)$('#cCC').innerHTML='<div class="empty">No crowd control on you recorded yet.</div>';
       else{const st=ccStats(hits);$('#cCCnote').textContent=`${per.length} match(es) · times include your ping`;
@@ -1789,7 +1817,7 @@ function drawCombat(m){
         const ti=$('#cText'),di=$('#cDir');if(ti){ti.value=r.name;ti.dispatchEvent(new Event('input'))}if(di){di.value='in';di.dispatchEvent(new Event('change'))}
         organizeMatch();$('#cLog')?.scrollIntoView({behavior:'smooth',block:'start'})}}:{})});
     table($('#whoSk'),sk.map(y=>({...y,avg:y.damage/Math.max(1,y.hits)})),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind&&r.kind!=='action'?` <span class="pill">${esc(r.kind)}</span>`:'')},
-      ...(C?[{k:'players',label:'Players',title:'different enemies who used it on you'}]:[]),{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:40});}
+      ...(C?[{k:'players',label:'Players',title:'different enemies who used it on you'}]:[]),{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:40,...(C?{expand:r=>topUsersHtml(skillUsers(m)?.[r.name],false)}:{})});}
   // casts (ability timeline)
   const casts=C?groupCasts(out,C):(S.topCasts||[]);
   if($('#hlTiles')){const procIn=C.filter(r=>isProcIn(m,r)).map(r=>({...r,dir:'self',lifesteal:true,name:'Heal (when hit)',crit:false,selfHp:r.selfHp,selfMaxHp:r.selfMaxHp}));
