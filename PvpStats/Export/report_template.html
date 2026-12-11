@@ -320,7 +320,7 @@ function aggregate(entries){ // entries: [{p, m}]
 function youEntries(ms){return ms.filter(m=>m._you).map(m=>({p:m._you,m}))}
 
 /* ═══════════════════════════ views ═══════════════════════════ */
-const VIEWS=[["matches","Matches"],["summary","Summary"],["week","Weekly"],["month","Monthly"],["records","Records"],["jobs","Jobs"],["players","Players"],["dcs","Data Centers"],["meta","Meta"],["combat","Combat"],["match","Match Detail"]];
+const VIEWS=[["matches","Matches"],["summary","Summary"],["records","Records"],["jobs","Jobs"],["players","Players"],["dcs","Data Centers"],["meta","Meta"],["combat","Combat"],["match","Match Detail"]];
 let VIEW=R.mode==="match"?"match":"matches",SEL=null;
 function nav(){
   $('#nav').innerHTML=VIEWS.map(([k,l])=>`<button data-v="${k}" class="${VIEW===k?'on':''} ${k==='match'&&!SEL?'hidden':''}">${l}</button>`).join('');
@@ -389,9 +389,37 @@ function organizeCombat(){
     bar.querySelectorAll('button').forEach(b=>b.onclick=()=>switchTab(bar,()=>{CD.tab=b.dataset.t;try{localStorage.setItem('flp.ctab',CD.tab)}catch(e){}organizeCombat()}))}
   for(const e of items)e.classList.toggle('mhide',tab!=='all'&&e.dataset.ctab!==tab);
 }
+/* Summary: Overall / Weekly / Monthly on one sticky bar, then the sections of whichever is open, like the Combat tab. */
+const SMODES=[["overall","Overall"],["week","Weekly"],["month","Monthly"]];
+const STABS={overall:[["perf","Performance"],["jobs","Jobs & Maps"],["people","Teammates & Opponents"],["records","Records"],["all","Show everything"]],
+  period:[["days","Overview"],["pairs","Ability Pairs"],["who","Who Hit You"],["onyou","Used On You"],["all","Show everything"]]};
+const sTabOf=(t,mode)=>mode==='overall'
+  ?(/^(Average Performance|Placement)/.test(t)?'perf':/^(Jobs Played|Maps)/.test(t)?'jobs':/^(Teammates|Opponents|Top Teammates|Top Opponents)/.test(t)?'people':/^Records/.test(t)?'records':null)
+  :(/^(Day by Day|Week by Week|Jobs Played)/.test(t)?'days':/^Ability Pairs/.test(t)?'pairs':/^(Who Hit You|Top Attacker)/.test(t)?'who':/^(Skills Used On You|Damage Taken by|Combos Used)/.test(t)?'onyou':null);
+const SD=(()=>{let mode='overall',tab={};try{mode=localStorage.getItem('flp.smode')||'overall';tab=JSON.parse(localStorage.getItem('flp.stab')||'{}')||{}}catch(e){}
+  if(!SMODES.some(([k])=>k===mode))mode='overall';return{mode,tab}})();
+function organizeSummary(){
+  if(VIEW!=='summary')return;const v=$('#view');
+  const kids=[...v.children].filter(e=>!e.classList.contains('msub'));const head=kids[0];if(!head)return;
+  const items=kids.slice(1),mode=SD.mode,list=STABS[mode==='overall'?'overall':'period'];
+  let last=list[0][0];const groups={};
+  for(const e of items){const t=((e.matches('section.panel')?e.querySelector(':scope>header>h2'):e.querySelector('h2'))?.textContent||'').replace(/^[▼▸]/,'').trim();
+    const g=e.dataset.stab||sTabOf(t,mode)||last;e.dataset.stab=g;last=g;(groups[g]??=[]).push(e)}
+  const avail=list.filter(([k])=>k==='all'||groups[k]?.length);if(!avail.length)return;
+  const tab=avail.some(([k])=>k===SD.tab[mode])?SD.tab[mode]:avail[0][0];
+  let bar=v.querySelector(':scope>.msub');
+  const html=SMODES.map(([k,l])=>`<button data-m="${k}" class="${k===mode?'on':''}" style="font-weight:600">${l}</button>`).join('')
+    +'<span style="width:1px;align-self:stretch;background:var(--line);margin:0 6px"></span>'
+    +(items.length?avail.map(([k,l])=>`<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join(''):'');
+  if(!bar){bar=document.createElement('div');bar.className='msub';v.prepend(bar)}
+  if(bar.dataset.h!==html){bar.dataset.h=html;bar.innerHTML=html;
+    bar.querySelectorAll('button[data-m]').forEach(b=>b.onclick=()=>{if(SD.mode===b.dataset.m)return;SD.mode=b.dataset.m;try{localStorage.setItem('flp.smode',SD.mode)}catch(e){}refresh();scrollTo({top:0})});
+    bar.querySelectorAll('button[data-t]').forEach(b=>b.onclick=()=>switchTab(bar,()=>{SD.tab[SD.mode]=b.dataset.t;try{localStorage.setItem('flp.stab',JSON.stringify(SD.tab))}catch(e){}organizeSummary()}))}
+  for(const e of items)e.classList.toggle('mhide',tab!=='all'&&e.dataset.stab!==tab);
+}
 let _orgQueued=false;
 new MutationObserver(()=>{enhancePanels($('#view'));rwWords($('#view'));
-  if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch();organizeCombat()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
+  if(!_orgQueued){_orgQueued=true;requestAnimationFrame(()=>{_orgQueued=false;organizeMatch();organizeCombat();organizeSummary()})}}).observe(document.getElementById('view'),{childList:true,subtree:true});
 function openMatch(m){SEL=m;VIEW="match";MD.cast=null;MD.atPos=0;refresh();scrollTo({top:0,behavior:'smooth'})}
 
 function refresh(){{const v=document.getElementById('view');if(v)v.style.minHeight=''}
@@ -402,7 +430,7 @@ function refresh(){{const v=document.getElementById('view');if(v)v.style.minHeig
   nav();
   const v=$('#view');
   if(!ALL.length){v.innerHTML='<section class="panel"><div class="empty">This report contains no matches.</div></section>';return}
-  ({matches:viewMatches,summary:viewSummary,records:viewRecords,jobs:viewJobs,players:viewPlayers,dcs:viewDCs,meta:viewMeta,combat:viewCombat,match:viewMatch,week:(v,ms)=>viewPeriod(v,ms,'week'),month:(v,ms)=>viewPeriod(v,ms,'month')})[VIEW](v,ms);
+  ({matches:viewMatches,summary:viewSummary,records:viewRecords,jobs:viewJobs,players:viewPlayers,dcs:viewDCs,meta:viewMeta,combat:viewCombat,match:viewMatch})[VIEW](v,ms);
   bindTips(v);
 }
 
@@ -500,10 +528,11 @@ function viewPeriod(v,ms,kind){
    <section class="panel"><header><h2>Damage Taken by Enemy Job</h2></header><div class="body" id="pJobIn"></div></section>
   </div>
   <section class="panel"><header><h2>Top Attacker Each Match</h2><span class="dim">who did the most damage to you · click to open the match</span></header><div class="body" id="pTopAtk"></div></section>
-  <section class="panel"><header><h2>Combos Used On You</h2><span class="dim">the same enemy using two skills on you within the window set under Ability Pairs</span></header><div class="body" id="pInPairs"><div class="empty">Reading combat logs…</div></div></section>`;
+  <section class="panel"><header><h2>Combos Used On You</h2><div class="flex"><span class="dim">the same enemy using two skills on you within</span>
+    <select id="pWin2"><option value="5">5 seconds</option><option value="10">10 seconds</option></select></div></header><div class="body" id="pInPairs"><div class="empty">Reading combat logs…</div></div></section>`;
   const go=k=>{PD[kind]=k;refresh();scrollTo({top:0})};
   $('#pSel').onchange=e=>go(+e.target.value);$('#pPrev').onclick=()=>i>0&&go(keys[i-1]);$('#pNext').onclick=()=>i<keys.length-1&&go(keys[i+1]);
-  $('#pWin').value=String(PD.win);
+  $('#pWin').value=$('#pWin2').value=String(PD.win);
   // day by day / week by week
   const sub=kind==='week'?t=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()}:t=>periodStart(t,'week');
   const groups={};cur.forEach(m=>(groups[sub(m._t)]??=[]).push(m));
@@ -511,7 +540,7 @@ function viewPeriod(v,ms,kind){
   const statCols=[{k:'n',label:'Matches'},{k:'winRate',label:'Win %',fmt:v=>pct(v,0)},...(RW?[]:[{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2)}]),
     {k:'k',label:'K',fmt:v=>fmt(v,1)},{k:'d',label:'D',fmt:v=>fmt(v,1)},{k:'a',label:'A',fmt:v=>fmt(v,1)},{k:'dmg',label:'Dmg to PCs',fmt:kfmt}];
   table($('#pDays'),Object.entries(groups).map(([k,l])=>rowOf(+k,l)),[{k:'key',label:kind==='week'?'Day':'Week',l:1,fmt:(v,r)=>esc(r.label)},...statCols],
-    {sort:'key',dir:1,noscroll:1,...(kind==='month'?{onClick:r=>{PD.week=r.key;VIEW='week';refresh();scrollTo({top:0})}}:{})});
+    {sort:'key',dir:1,noscroll:1,...(kind==='month'?{onClick:r=>{PD.week=r.key;SD.mode='week';SD.tab.week='days';try{localStorage.setItem('flp.smode','week')}catch(e){}refresh();scrollTo({top:0})}}:{})});
   const jobs={};cur.forEach(m=>m._you&&(jobs[m._you.job]??=[]).push(m));
   table($('#pJobs'),Object.entries(jobs).map(([j,l])=>({job:j,...periodStats(l)})),[{k:'job',label:'Job',l:1},...statCols],{noscroll:1});
   // who hit you (from the per-match summaries, so it works without the full log)
@@ -552,7 +581,7 @@ function viewPeriod(v,ms,kind){
       if(!withPc.length){$('#pPairs').innerHTML=$('#pInPairs').innerHTML=`<div class="empty">The full combat log isn't embedded for these matches.</div>`;return}
       table($('#pPairs'),mergePairs(withPc.map(m=>m._pc.pairs[W])).filter(r=>r.times>=2),pairCols(false),{limit:60});
       table($('#pInPairs'),mergePairs(withPc.map(m=>m._pc.inPairs[W])).filter(r=>r.times>=2),pairCols(true),{limit:40})};
-    $('#pWin').onchange=e=>{PD.win=+e.target.value;try{localStorage.setItem('flp.pwin',PD.win)}catch(_){}draw()};draw()})();
+    $('#pWin').onchange=$('#pWin2').onchange=e=>{PD.win=+e.target.value;$('#pWin').value=$('#pWin2').value=String(PD.win);try{localStorage.setItem('flp.pwin',PD.win)}catch(_){}draw()};draw()})();
 }
 
 /* ─────────── Matches ─────────── */
@@ -576,6 +605,7 @@ function viewMatches(v,ms){
 
 /* ─────────── Summary ─────────── */
 function viewSummary(v,ms){
+  if(SD.mode!=='overall')return viewPeriod(v,ms,SD.mode);
   const E=youEntries(ms);if(!E.length){v.innerHTML='<section class="panel"><div class="empty">No matches with your scoreboard.</div></section>';return}
   const A=aggregate(E);
   const byJob={},byMap={};
