@@ -940,10 +940,8 @@ function viewCombat(v,ms){
     ${[["Damage dealt (logged)",kfmt(totD)],["Per minute",fmt(totD/minutes)],["Damage taken (logged)",kfmt(totT)],["Healing done",kfmt(sum(dealt,r=>r.heal)+sum(withLog.flatMap(m=>m.combatSummary.selfSkills||[]),r=>r.heal))],
        ["Killing blows",fmt(sum(withLog,m=>m.combatSummary.kills))],["Deaths",fmt(sum(withLog,m=>m.combatSummary.deaths))],["Crit rate",pct(sum(dealt,r=>r.crits)/Math.max(1,sum(dealt,r=>r.hits)))],["Direct hit rate",pct(sum(dealt,r=>r.directHits)/Math.max(1,sum(dealt,r=>r.hits)))]]
       .map(([k,v])=>`<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div></section>
-   <div class="grid2">
-    <section class="panel"><header><h2>Your Skills</h2></header><div class="body" id="cDealt"></div></section>
-    <section class="panel"><header><h2>Skills Used On You</h2></header><div class="body" id="cTaken"></div></section>
-   </div>
+   <section class="panel"><header><h2>Your Skills</h2></header><div class="body" id="cDealt"></div></section>
+   <section class="panel"><header><h2>Skills Used On You</h2><span class="dim">click a skill for the top 10 players who used it on you</span></header><div class="body" id="cTaken"></div></section>
    <div class="grid2">
     <section class="panel"><header><h2>Damage & Kills by Enemy Job</h2></header><div class="body" id="cJobOut"></div></section>
     <section class="panel"><header><h2>Damage Taken & Deaths by Enemy Job</h2></header><div class="body" id="cJobIn"></div></section>
