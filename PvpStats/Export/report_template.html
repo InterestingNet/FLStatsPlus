@@ -320,7 +320,7 @@ function aggregate(entries){ // entries: [{p, m}]
 function youEntries(ms){return ms.filter(m=>m._you).map(m=>({p:m._you,m}))}
 
 /* ═══════════════════════════ views ═══════════════════════════ */
-const VIEWS=[["matches","Matches"],["summary","Summary"],["records","Records"],["jobs","Jobs"],["players","Players"],["dcs","Data Centers"],["meta","Meta"],["combat","Combat"],["match","Match Detail"]];
+const VIEWS=[["matches","Matches"],["summary","Summary"],["week","Weekly"],["month","Monthly"],["records","Records"],["jobs","Jobs"],["players","Players"],["dcs","Data Centers"],["meta","Meta"],["combat","Combat"],["match","Match Detail"]];
 let VIEW=R.mode==="match"?"match":"matches",SEL=null;
 function nav(){
   $('#nav').innerHTML=VIEWS.map(([k,l])=>`<button data-v="${k}" class="${VIEW===k?'on':''} ${k==='match'&&!SEL?'hidden':''}">${l}</button>`).join('');
@@ -342,7 +342,7 @@ function enhancePanels(root){
 }
 /* Match detail is long: below the hero and the Match Timeline, its panels are split into tabs. */
 const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["uptime","Uptime"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
-const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used)/.test(t)?'damage'
+const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used|Who Hit You)/.test(t)?'damage'
   :/^(Shields|Healing)/.test(t)?'heal':/^Uptime/.test(t)?'uptime':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
 /* Switching tabs must not make the page jump: a short tab (e.g. Role Actions) would shrink the page and the
    browser would snap the scroll position upward. Keep at least one screen of room under the tab bar, and if you
@@ -402,8 +402,157 @@ function refresh(){{const v=document.getElementById('view');if(v)v.style.minHeig
   nav();
   const v=$('#view');
   if(!ALL.length){v.innerHTML='<section class="panel"><div class="empty">This report contains no matches.</div></section>';return}
-  ({matches:viewMatches,summary:viewSummary,records:viewRecords,jobs:viewJobs,players:viewPlayers,dcs:viewDCs,meta:viewMeta,combat:viewCombat,match:viewMatch})[VIEW](v,ms);
+  ({matches:viewMatches,summary:viewSummary,records:viewRecords,jobs:viewJobs,players:viewPlayers,dcs:viewDCs,meta:viewMeta,combat:viewCombat,match:viewMatch,week:(v,ms)=>viewPeriod(v,ms,'week'),month:(v,ms)=>viewPeriod(v,ms,'month')})[VIEW](v,ms);
   bindTips(v);
+}
+
+/* ─────────── Weekly & Monthly ─────────── */
+// Weeks run Monday–Sunday and months by calendar month, both in your local time.
+const PD={week:null,month:null,win:(()=>{try{return +localStorage.getItem('flp.pwin')===10?10:5}catch(e){return 5}})()};
+const periodStart=(t,kind)=>{const d=new Date(t);return kind==='week'?new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7).getTime():new Date(d.getFullYear(),d.getMonth(),1).getTime()};
+const periodNext=(s,kind)=>{const d=new Date(s);return kind==='week'?new Date(d.getFullYear(),d.getMonth(),d.getDate()+7).getTime():new Date(d.getFullYear(),d.getMonth()+1,1).getTime()};
+const periodPrev=(s,kind)=>{const d=new Date(s);return kind==='week'?new Date(d.getFullYear(),d.getMonth(),d.getDate()-7).getTime():new Date(d.getFullYear(),d.getMonth()-1,1).getTime()};
+const shortDay=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+const periodLabel=(s,kind)=>kind==='week'?`${shortDay(s)} – ${shortDay(periodNext(s,kind)-864e5/2)}, ${new Date(s).getFullYear()}`
+  :new Date(s).toLocaleDateString(undefined,{month:'long',year:'numeric'});
+const NOISE_CASTS=new Set(['Sprint']);
+
+function periodStats(ms){
+  const you=ms.map(m=>m._you).filter(Boolean),n=ms.length,placed=ms.filter(m=>m._place!=null);
+  const K=sum(you,p=>p.kills||0),D=sum(you,p=>p.deaths||0),A=sum(you,p=>p.assists||0);
+  return{n,wins:placed.filter(m=>m._place===0).length,winRate:safeDiv(placed.filter(m=>m._place===0).length,placed.length),
+    avgPlace:safeDiv(sum(placed,m=>m._place+1),placed.length),k:safeDiv(K,n),d:safeDiv(D,n),a:safeDiv(A,n),kda:(K+A)/Math.max(1,D),
+    dmg:safeDiv(sum(you,p=>p.damageToPCs||0),n),taken:safeDiv(sum(you,p=>p.damageTaken||0),n),heal:safeDiv(sum(you,p=>p.hpRestored||0),n),
+    time:sum(ms,m=>m.durationSec||0)}
+}
+/* What a logged match adds to the weekly/monthly view (kept after the full log is let go again). */
+function periodCombat(m){
+  if(m._pc)return m._pc;const C=m.combat;if(!C)return null;
+  // your casts: damage/heal casts on others plus self-only actions (Guard, Recuperate…), Sprint left out
+  const mine=groupCasts(C.filter(c=>c.dir==='out'&&c.kind!=='death'),C).filter(c=>!c.reflect).map(c=>({t:c.t,name:c.name,dmg:c.total||0,kills:c.kills||0}));
+  let last=null;
+  // (id 0 = lines the logger adds itself, e.g. "Bloodbath + Chiten (when hit)": not something you pressed)
+  for(const r of C.filter(c=>c.dir==='self'&&c.kind==='action'&&c.id&&!/\(when hit\)/.test(c.name)).sort((a,b)=>a.t-b.t)){
+    if(last&&last.name===r.name&&(r.seq!=null?r.seq===last.seq:r.t-last.t<=.5))continue;
+    last={t:r.t,name:r.name,seq:r.seq,dmg:0,kills:0};if(!mine.some(c=>c.name===r.name&&Math.abs(c.t-r.t)<=.6))mine.push(last)}
+  const casts=mine.filter(c=>!NOISE_CASTS.has(c.name)).sort((a,b)=>a.t-b.t);
+  // enemy casts on you, one per attacker + skill + server sequence
+  const inc=[],atk={};
+  for(const r of C.filter(c=>c.dir==='in'&&c.kind!=='death'&&c.other).sort((a,b)=>a.t-b.t)){
+    const a=(atk[r.other]??={});a[r.name]=(a[r.name]||0)+(r.dmg||0);
+    if(r.kind!=='action')continue;
+    let same=null;for(let q=inc.length-1;q>=0&&r.t-inc[q].t<=1;q--){const c=inc[q];if(c.other===r.other&&c.name===r.name&&(r.seq!=null?c.seq===r.seq:true)){same=c;break}}
+    if(same){same.dmg+=r.dmg||0;if(r.kb)same.kills++;continue}
+    inc.push({t:r.t,other:r.other,name:r.name,seq:r.seq,dmg:r.dmg||0,kills:r.kb?1:0})}
+  const pairs=(list,W,sameActor)=>{const o={};
+    for(let i=0;i<list.length;i++){const a=list[i],seen=new Set();
+      for(let j=i+1;j<list.length&&list[j].t-a.t<=W;j++){const b=list[j];
+        if(b.name===a.name||(sameActor&&b.other!==a.other)||seen.has(b.name))continue;seen.add(b.name);
+        const x=(o[a.name+'→'+b.name]??={a:a.name,b:b.name,times:0,gap:0,dmg:0,kills:0,actors:new Set()});
+        x.times++;x.gap+=b.t-a.t;x.dmg+=a.dmg+b.dmg;if(a.kills||b.kills)x.kills++;if(sameActor)x.actors.add(a.other)}}
+    for(const x of Object.values(o))x.actors=[...x.actors];return o};
+  const top={};for(const[p,sk]of Object.entries(atk)){const e=Object.entries(sk).sort((a,b)=>b[1]-a[1])[0];if(e)top[p]={skill:e[0],dmg:e[1]}}
+  return m._pc={pairs:{5:pairs(casts,5),10:pairs(casts,10)},inPairs:{5:pairs(inc,5,true),10:pairs(inc,10,true)},top};
+}
+function mergePairs(list){const o={};
+  for(const p of list)for(const[k,x]of Object.entries(p)){const y=(o[k]??={a:x.a,b:x.b,times:0,gap:0,dmg:0,kills:0,matches:0,actors:new Set()});
+    y.times+=x.times;y.gap+=x.gap;y.dmg+=x.dmg;y.kills+=x.kills;y.matches++;(x.actors||[]).forEach(a=>y.actors.add(a))}
+  return Object.values(o).map(y=>({...y,pair:`${y.a} → ${y.b}`,avgGap:y.gap/y.times,avgDmg:y.dmg/y.times,killRate:y.kills/y.times,attackers:y.actors.size}))}
+const pairCols=incoming=>[{k:'pair',label:incoming?'Enemy skill → next skill':'Your skill → next skill',l:1,fmt:(v,r)=>`${esc(r.a)} <span class="dim">→</span> ${esc(r.b)}`},
+  {k:'times',label:'Times',def:1},{k:'matches',label:'Matches'},...(incoming?[{k:'attackers',label:'Players',title:'different enemies who used this pair on you'}]:[]),
+  {k:'avgGap',label:'Avg Gap',fmt:v=>fmt(v,1)+'s',title:'average seconds between the two'},
+  {k:'avgDmg',label:incoming?'Avg Dmg to You':'Avg Combined Dmg',fmt:kfmt,title:'damage of both casts added together (incl. ticks for your own casts)'},
+  {k:'kills',label:incoming?'Killed You':'Got a Kill',title:incoming?'times either cast killed you':'times either cast got a killing blow'},{k:'killRate',label:'Kill %',fmt:v=>pct(v,0)}];
+
+function viewPeriod(v,ms,kind){
+  if(!ms.length){v.innerHTML='<section class="panel"><div class="empty">No matches in this selection.</div></section>';return}
+  const keys=[...new Set(ms.map(m=>periodStart(m._t,kind)))].sort((a,b)=>a-b);
+  if(PD[kind]==null||!keys.includes(PD[kind]))PD[kind]=keys[keys.length-1];
+  const s=PD[kind],e=periodNext(s,kind),ps=periodPrev(s,kind);
+  const cur=ms.filter(m=>m._t>=s&&m._t<e),prev=ms.filter(m=>m._t>=ps&&m._t<s);
+  const st=periodStats(cur),pv=prev.length?periodStats(prev):null,word=kind==='week'?'week':'month',i=keys.indexOf(s);
+  const delta=(k,better,f)=>{if(!pv||pv[k]==null||isNaN(pv[k])||isNaN(st[k]))return'';const d=st[k]-pv[k];if(Math.abs(d)<1e-9)return`<span class="dim">same as last ${word}</span>`;
+    const good=better==='hi'?d>0:better==='lo'?d<0:null;return`<span style="color:${good==null?'var(--dim)':good?'var(--good)':'var(--bad)'}">${d>0?'▲':'▼'} ${f(Math.abs(d))}</span> <span class="dim">vs last ${word}</span>`};
+  const tiles=[["Matches",fmt(st.n),pv?delta('n',null,fmt):`<span class="dim">no matches last ${word}</span>`],
+    ["Wins",`${fmt(st.wins)} <span class="dim" style="font-size:14px">${pct(st.winRate,0)}</span>`,delta('winRate','hi',x=>pct(x,0))],
+    ...(RW?[]:[["Avg place",fmt(st.avgPlace,2),delta('avgPlace','lo',x=>fmt(x,2))]]),
+    ["Kills / match",fmt(st.k,1),delta('k','hi',x=>fmt(x,1))],["Deaths / match",fmt(st.d,1),delta('d','lo',x=>fmt(x,1))],["Assists / match",fmt(st.a,1),delta('a','hi',x=>fmt(x,1))],
+    ["KDA",fmt(st.kda,2),delta('kda','hi',x=>fmt(x,2))],["Dmg to PCs / match",kfmt(st.dmg),delta('dmg','hi',kfmt)],["Dmg taken / match",kfmt(st.taken),delta('taken','lo',kfmt)],
+    ["HP restored / match",kfmt(st.heal),delta('heal','hi',kfmt)],["Time played",mmss(st.time).replace(/^(\d+):/,(x,mn)=>mn>=60?`${Math.floor(mn/60)}h ${mn%60}m `:x).replace(/m (\d+)$/,'m')]];
+  const logged=cur.filter(m=>m.combatSummary);
+  v.innerHTML=`
+  <section class="panel"><header><h2>${kind==='week'?'Weekly':'Monthly'} Summary</h2><div class="flex">
+    <button class="btn" id="pPrev" ${i<=0?'disabled':''} title="earlier ${word} with matches">◀</button>
+    <select id="pSel">${[...keys].reverse().map(k=>`<option value="${k}" ${k===s?'selected':''}>${periodLabel(k,kind)} (${ms.filter(m=>periodStart(m._t,kind)===k).length})</option>`).join('')}</select>
+    <button class="btn" id="pNext" ${i>=keys.length-1?'disabled':''} title="later ${word} with matches">▶</button></div></header>
+    <div class="body"><div class="dim" style="margin-bottom:8px">${periodLabel(s,kind)}${kind==='week'?' · weeks run Monday to Sunday':''} · arrows compare per-match averages with the ${word} before</div>
+    <div class="tiles">${tiles.map(([k,val,sub])=>`<div class="tile"><div class="k">${k}</div><div class="v">${val}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`).join('')}</div></div></section>
+  <div class="grid2">
+   <section class="panel"><header><h2>${kind==='week'?'Day by Day':'Week by Week'}</h2>${kind==='month'?'<span class="dim">click a week to open it</span>':''}</header><div class="body" id="pDays"></div></section>
+   <section class="panel"><header><h2>Jobs Played</h2></header><div class="body" id="pJobs"></div></section>
+  </div>
+  <section class="panel"><header><h2>Ability Pairs</h2><div class="flex"><span class="dim">within</span>
+    <select id="pWin"><option value="5">5 seconds</option><option value="10">10 seconds</option></select></div></header>
+    <div class="body"><div class="dim" style="margin-bottom:6px">Your skills used one after the other within the window (Sprint left out) · each pair counts once per first skill</div><div id="pPairs"><div class="empty">Reading combat logs…</div></div></div></section>
+  <section class="panel"><header><h2>Who Hit You Most This ${kind==='week'?'Week':'Month'}</h2><span class="dim" id="pWhoNote"></span></header><div class="body" id="pWho"></div></section>
+  <div class="grid2">
+   <section class="panel"><header><h2>Skills Used On You Most</h2></header><div class="body" id="pSkIn"></div></section>
+   <section class="panel"><header><h2>Damage Taken by Enemy Job</h2></header><div class="body" id="pJobIn"></div></section>
+  </div>
+  <section class="panel"><header><h2>Top Attacker Each Match</h2><span class="dim">who did the most damage to you · click to open the match</span></header><div class="body" id="pTopAtk"></div></section>
+  <section class="panel"><header><h2>Combos Used On You</h2><span class="dim">the same enemy using two skills on you within the window set under Ability Pairs</span></header><div class="body" id="pInPairs"><div class="empty">Reading combat logs…</div></div></section>`;
+  const go=k=>{PD[kind]=k;refresh();scrollTo({top:0})};
+  $('#pSel').onchange=e=>go(+e.target.value);$('#pPrev').onclick=()=>i>0&&go(keys[i-1]);$('#pNext').onclick=()=>i<keys.length-1&&go(keys[i+1]);
+  $('#pWin').value=String(PD.win);
+  // day by day / week by week
+  const sub=kind==='week'?t=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()}:t=>periodStart(t,'week');
+  const groups={};cur.forEach(m=>(groups[sub(m._t)]??=[]).push(m));
+  const rowOf=(k,list)=>{const x=periodStats(list);return{...x,key:k,label:kind==='week'?new Date(k).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'}):`Week of ${shortDay(k)}`}};
+  const statCols=[{k:'n',label:'Matches'},{k:'winRate',label:'Win %',fmt:v=>pct(v,0)},...(RW?[]:[{k:'avgPlace',label:'Avg Place',fmt:v=>fmt(v,2)}]),
+    {k:'k',label:'K',fmt:v=>fmt(v,1)},{k:'d',label:'D',fmt:v=>fmt(v,1)},{k:'a',label:'A',fmt:v=>fmt(v,1)},{k:'dmg',label:'Dmg to PCs',fmt:kfmt}];
+  table($('#pDays'),Object.entries(groups).map(([k,l])=>rowOf(+k,l)),[{k:'key',label:kind==='week'?'Day':'Week',l:1,fmt:(v,r)=>esc(r.label)},...statCols],
+    {sort:'key',dir:1,noscroll:1,...(kind==='month'?{onClick:r=>{PD.week=r.key;VIEW='week';refresh();scrollTo({top:0})}}:{})});
+  const jobs={};cur.forEach(m=>m._you&&(jobs[m._you.job]??=[]).push(m));
+  table($('#pJobs'),Object.entries(jobs).map(([j,l])=>({job:j,...periodStats(l)})),[{k:'job',label:'Job',l:1},...statCols],{noscroll:1});
+  // who hit you (from the per-match summaries, so it works without the full log)
+  const who={},skIn={},jobIn={};
+  for(const m of logged){const S=m.combatSummary;
+    for(const r of S.sources||[]){if(!r.damage&&!r.killingBlows)continue;const x=(who[r.name]??={name:r.name,job:r.job,team:r.team,matches:0,hits:0,damage:0,kills:0,best:0,top:{}});
+      x.matches++;x.hits+=r.hits||0;x.damage+=r.damage||0;x.kills+=r.killingBlows||0;x.best=Math.max(x.best,r.damage||0);x.job=r.job||x.job;
+      const j=r.job||'?',y=(jobIn[j]??={job:j,players:new Set(),hits:0,damage:0,kills:0});y.players.add(r.name);y.hits+=r.hits||0;y.damage+=r.damage||0;y.kills+=r.killingBlows||0}
+    for(const r of S.taken||[]){if(!r.damage&&!r.killingBlows)continue;const x=(skIn[r.name]??={name:r.name,kind:r.kind,matches:0,hits:0,damage:0,maxHit:0,kills:0});
+      x.matches++;x.hits+=r.hits||0;x.damage+=r.damage||0;x.maxHit=Math.max(x.maxHit,r.maxHit||0);x.kills+=r.killingBlows||0}}
+  const totIn=sum(Object.values(who),x=>x.damage)||1;
+  $('#pWhoNote').textContent=logged.length?`${logged.length} of ${cur.length} match(es) logged`:'';
+  const whoCols=[{k:'name',label:'Player',l:1,fmt:(v,r)=>`${r.team?`<span class="t-${r.team}">●</span> `:''}${esc(v)}`},{k:'job',label:'Job',l:1},{k:'matches',label:'Matches'},{k:'hits',label:'Hits'},
+    {k:'damage',label:'Damage to You',def:1,fmt:v=>kfmt(v)+bar(v,totIn*.25,'var(--bad)')},{k:'share',label:'Share',fmt:v=>pct(v,1),title:'of all logged damage you took'},{k:'kills',label:'Killed You'},
+    {k:'best',label:'Most in 1 Match',fmt:kfmt},{k:'topSkill',label:'Their Top Skill',l:1,fmt:v=>v?esc(v):'<span class="dim">—</span>'}];
+  const drawWho=()=>table($('#pWho'),Object.values(who).map(x=>{const t=Object.entries(x.top).sort((a,b)=>b[1]-a[1])[0];return{...x,share:x.damage/totIn,topSkill:t?.[0]}}),whoCols,{limit:50});
+  drawWho();
+  table($('#pSkIn'),Object.values(skIn).map(x=>({...x,avg:x.damage/Math.max(1,x.hits)})),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind&&r.kind!=='action'?` <span class="pill">${esc(r.kind)}</span>`:'')},
+    {k:'matches',label:'Matches'},{k:'hits',label:'Hits',title:'times it hit you'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:50});
+  table($('#pJobIn'),Object.values(jobIn).map(x=>({...x,players:x.players.size})),[{k:'job',label:'Enemy Job',l:1},{k:'players',label:'Players'},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'kills',label:'Killed You'}],{noscroll:1});
+  const topRows=()=>logged.map(m=>{const src=(m.combatSummary.sources||[]).filter(r=>r.damage>0),t=[...src].sort((a,b)=>b.damage-a.damage)[0];if(!t)return null;
+    const tot=sum(src,r=>r.damage);return{m,date:m._t,map:m.mapName,you:m._you?.job||'',name:t.name,job:t.job,team:t.team,damage:t.damage,share:t.damage/Math.max(1,tot),kills:t.killingBlows||0,deaths:m._you?.deaths,topSkill:m._pc?.top?.[t.name]?.skill}}).filter(Boolean);
+  const topCols=[{k:'date',label:'Match',l:1,fmt:(v,r)=>`${dt(v)} · ${esc(r.map)}`},{k:'you',label:'Your Job',l:1},{k:'name',label:'Top Attacker',l:1,fmt:(v,r)=>`${r.team?`<span class="t-${r.team}">●</span> `:''}${esc(v)}`},{k:'job',label:'Job',l:1},
+    {k:'damage',label:'Damage to You',fmt:kfmt},{k:'share',label:'Share',fmt:v=>pct(v,0),title:'of the damage you took that match'},{k:'kills',label:'Killed You',fmt:(v,r)=>`${v}${r.deaths!=null?` <span class="dim">of ${r.deaths}</span>`:''}`},{k:'topSkill',label:'Their Top Skill',l:1,fmt:v=>v?esc(v):'<span class="dim">—</span>'}];
+  const drawTop=()=>table($('#pTopAtk'),topRows(),topCols,{sort:'date',onClick:r=>openMatch(r.m)});
+  drawTop();
+  if(!logged.length){['#pWho','#pSkIn','#pTopAtk','#pJobIn','#pPairs','#pInPairs'].forEach(q=>$(q).innerHTML=`<div class="empty">No matches this ${word} have a personal combat log.</div>`);return}
+  // pairs need the full logs: read them one at a time, keep only what this view needs
+  const token={};viewPeriod._token=token;
+  (async()=>{const list=logged.filter(m=>m.combat||m.combatGz);
+    for(const m of list){if(!m._pc){const had=!!m.combat;await ensureCombat(m);periodCombat(m);if(!had&&m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}}
+      if(viewPeriod._token!==token)return}
+    if(viewPeriod._token!==token||!$('#pPairs'))return;
+    const withPc=list.filter(m=>m._pc);
+    for(const m of withPc)for(const[p,t]of Object.entries(m._pc.top))if(who[p])who[p].top[t.skill]=(who[p].top[t.skill]||0)+t.dmg;
+    drawWho();drawTop();
+    const draw=()=>{const W=PD.win;
+      if(!withPc.length){$('#pPairs').innerHTML=$('#pInPairs').innerHTML=`<div class="empty">The full combat log isn't embedded for these matches.</div>`;return}
+      table($('#pPairs'),mergePairs(withPc.map(m=>m._pc.pairs[W])).filter(r=>r.times>=2),pairCols(false),{limit:60});
+      table($('#pInPairs'),mergePairs(withPc.map(m=>m._pc.inPairs[W])).filter(r=>r.times>=2),pairCols(true),{limit:40})};
+    $('#pWin').onchange=e=>{PD.win=+e.target.value;try{localStorage.setItem('flp.pwin',PD.win)}catch(_){}draw()};draw()})();
 }
 
 /* ─────────── Matches ─────────── */
@@ -1583,6 +1732,9 @@ function drawCombat(m){
   ${C&&roleActionUses(m).length?`<section class="panel"><header><h2>Role Actions</h2><span class="dim">your PvP role action · hover a column for what it counts · click a row for every use</span></header>
     <div class="body"><div id="raTbl"></div><div id="raUses" style="margin-top:12px"></div></div></section>`:''}
   <section class="panel"><header><h2>Biggest Casts</h2><span class="dim">every target a single cast hit, added together · click for the breakdown</span></header><div class="body" id="topCasts"></div></section>
+  ${(C?inc.some(c=>c.dmg):(S.sources||[]).length)?`<div class="grid2" data-mtab="damage">
+   <section class="panel"><header><h2>Who Hit You Most</h2><span class="dim">${C?'click a player to see their hits in the full log':''}</span></header><div class="body" id="whoAtk"></div></section>
+   <section class="panel"><header><h2>Skills Used On You Most</h2></header><div class="body" id="whoSk"></div></section></div>`:''}
   <div class="grid2">
    <section class="panel"><header><h2 id="skillTitle">Skills</h2><div class="flex"><button class="btn ${MD.cView==='out'?'on':''}" data-cv="out">Dealt</button><button class="btn ${MD.cView==='in'?'on':''}" data-cv="in">Taken</button></div></header><div class="body" id="cSkills"></div></section>
    <section class="panel"><header><h2 id="tgtTitle">Targets</h2></header><div class="body" id="cTargets"></div></section>
@@ -1591,6 +1743,23 @@ function drawCombat(m){
      <select id="cDir"><option value="all">All</option><option value="out">Dealt</option><option value="in">Taken</option><option value="self">Self</option><option value="death">Kills & deaths</option></select>
      <input id="cText" placeholder="Filter skill / player…" value="${esc(MD.cText)}"></div></header><div class="body" id="cLog"></div></section>`:''}`;
   host.querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>{MD.cView=b.dataset.cv;MD.cSkill=null;drawCombat(m);bindTips(host)});
+  if($('#whoAtk')){
+    let atk,sk;
+    if(C){const a={},k={};
+      for(const r of inc){if(!r.other)continue;const x=(a[r.other]??={name:r.other,job:r.otherJob,team:r.otherTeam,hits:0,damage:0,kills:0,first:r.t,skills:{}});
+        x.hits++;x.damage+=r.dmg||0;if(r.kb)x.kills++;x.skills[r.name]=(x.skills[r.name]||0)+(r.dmg||0);
+        const y=(k[r.name]??={name:r.name,kind:r.kind,hits:0,damage:0,maxHit:0,kills:0,players:new Set()});y.hits++;y.damage+=r.dmg||0;y.maxHit=Math.max(y.maxHit,r.dmg||0);if(r.kb)y.kills++;y.players.add(r.other)}
+      atk=Object.values(a).map(x=>({...x,topSkill:Object.entries(x.skills).sort((p,q)=>q[1]-p[1])[0]?.[0]}));sk=Object.values(k).map(y=>({...y,players:y.players.size}))}
+    else{atk=(S.sources||[]).map(r=>({name:r.name,job:r.job,team:r.team,hits:r.hits,damage:r.damage,kills:r.killingBlows}));sk=(S.taken||[]).map(r=>({name:r.name,kind:r.kind,hits:r.hits,damage:r.damage,maxHit:r.maxHit,kills:r.killingBlows}))}
+    atk=atk.filter(x=>x.damage||x.kills);sk=sk.filter(x=>x.damage||x.kills);const tot=sum(atk,x=>x.damage)||1;
+    table($('#whoAtk'),atk.map(x=>({...x,share:x.damage/tot})),[{k:'name',label:'Player',l:1,fmt:(v,r)=>`${r.team?`<span class="t-${r.team}">●</span> `:''}${esc(v)}`},{k:'job',label:'Job',l:1},{k:'hits',label:'Hits'},
+      {k:'damage',label:'Damage to You',def:1,fmt:v=>kfmt(v)+bar(v,tot*.5,'var(--bad)')},{k:'share',label:'Share',fmt:v=>pct(v,0)},{k:'kills',label:'Killed You'},
+      ...(C?[{k:'topSkill',label:'Their Top Skill',l:1,fmt:v=>v?esc(v):''},{k:'first',label:'First Hit',fmt:mmss}]:[])],
+      {limit:40,...(C?{onClick:r=>{MD.cText=r.name;MD.cDir='in';MD.tab='log';try{localStorage.setItem('flp.mtab','log')}catch(e){}
+        const ti=$('#cText'),di=$('#cDir');if(ti){ti.value=r.name;ti.dispatchEvent(new Event('input'))}if(di){di.value='in';di.dispatchEvent(new Event('change'))}
+        organizeMatch();$('#cLog')?.scrollIntoView({behavior:'smooth',block:'start'})}}:{})});
+    table($('#whoSk'),sk.map(y=>({...y,avg:y.damage/Math.max(1,y.hits)})),[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind&&r.kind!=='action'?` <span class="pill">${esc(r.kind)}</span>`:'')},
+      ...(C?[{k:'players',label:'Players',title:'different enemies who used it on you'}]:[]),{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},{k:'kills',label:'Killed You'}],{limit:40});}
   // casts (ability timeline)
   const casts=C?groupCasts(out,C):(S.topCasts||[]);
   if($('#hlTiles')){const procIn=C.filter(r=>isProcIn(m,r)).map(r=>({...r,dir:'self',lifesteal:true,name:'Heal (when hit)',crit:false,selfHp:r.selfHp,selfMaxHp:r.selfMaxHp}));
