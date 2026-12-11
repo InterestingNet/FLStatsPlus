@@ -227,7 +227,7 @@ function table(host,rows,cols,opt={}){
     const heat=(c,v)=>{if(!c.heat||typeof v!=='number'||!isFinite(v))return'';const[a,b]=ranges[c.k];if(b<=a)return'';let f=(v-a)/(b-a);if(c.heat==='lo')f=1-f;
       const col=f>=.5?`rgba(95,184,122,${((f-.5)*2*.32).toFixed(3)})`:`rgba(200,90,90,${((.5-f)*2*.32).toFixed(3)})`;return ` style="background:${col}"`};
     wrap.innerHTML=`${opt.csv!==false?`<div class="flex" style="justify-content:flex-end;margin-bottom:4px"><button class="btn" data-csv>Copy CSV</button></div>`:''}
-    <div class="${opt.noscroll?'':'scroll'}"><table><thead><tr>${cols.map(c=>`<th class="${c.l?'l':''}" data-k="${c.k}" title="${esc(c.title||'')}">${c.label}${c.k===sortK?(dir<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead>
+    <div class="${opt.noscroll?'':'scroll'}"><table><thead><tr>${cols.map(c=>`<th class="${c.l?'l':''}" data-k="${c.k}" title="${esc(c.title||'')}"${c.w?` style="width:${c.w}"`:''}>${c.label}${c.k===sortK?(dir<0?' ▾':' ▴'):''}</th>`).join('')}</tr></thead>
     <tbody>${(showAll?sorted:sorted.slice(0,LIMIT)).map((r,i)=>`<tr data-i="${idx.get(r)}" class="${opt.onClick||(exp&&exp.get(r))?'click':''} ${opt.rowClass?opt.rowClass(r):''}">${cols.map((c,ci)=>`<td class="${c.l?'l':''}"${heat(c,r[c.k])}>${caret(r,ci===0)}${c.fmt?c.fmt(r[c.k],r):esc(r[c.k])}</td>`).join('')}</tr>${exp&&open.has(idx.get(r))?`<tr class="xrow"><td colspan="${cols.length}">${exp.get(r)}</td></tr>`:''}`).join('')}</tbody></table></div>
     ${rows.length?'':'<div class="empty">No data for the current filters.</div>'}
     ${!showAll&&sorted.length>LIMIT?`<div class="flex" style="justify-content:center;margin-top:6px"><button class="btn" data-more>Show all ${fmt(sorted.length)} rows (showing ${LIMIT})</button></div>`:''}`;
@@ -962,9 +962,14 @@ function viewCombat(v,ms){
   const skillCols=(tot,color)=>[{k:'name',label:'Skill',l:1,fmt:(v,r)=>esc(v)+(r.kind!=='action'?` <span class="pill">${r.kind}</span>`:'')},{k:'casts',label:'Casts',fmt:v=>v||''},{k:'hits',label:'Hits'},
     {k:'avgT',label:'Avg Targets',fmt:v=>v?fmt(v,1):''},{k:'maxTargets',label:'Max Targets',fmt:v=>v||''},{k:'bestCast',label:'Best Cast',fmt:v=>v?kfmt(v):''},{k:'tickDamage',label:'+ Ticks',fmt:v=>v?kfmt(v):''},
     {k:'damage',label:'Damage',def:1,fmt:v=>kfmt(v)+bar(v,tot*0.5,color)},{k:'avg',label:'Avg',fmt:kfmt},{k:'cr',label:'Crit',fmt:v=>pct(v)},{k:'dhr',label:'DH',fmt:v=>pct(v)},{k:'maxHit',label:'Max',fmt:kfmt},{k:'killingBlows',label:'KB'},{k:'heal',label:'Heal',fmt:kfmt}];
+  // skills used on you: only the columns that mean something for enemy skills, so the table fits without scrolling sideways
+  const takenCols=tot=>[{k:'name',label:'Skill',l:1,w:'24%',fmt:(v,r)=>`<span style="white-space:normal">${esc(v)}</span>`+(r.kind!=='action'?` <span class="pill">${r.kind}</span>`:'')},
+    {k:'hits',label:'Hits',title:'times it hit you'},{k:'damage',label:'Damage',def:1,fmt:v=>kfmt(v)+bar(v,Math.max(1,...taken.map(r=>r.damage||0)),'var(--bad)')},{k:'avg',label:'Avg',fmt:kfmt},{k:'maxHit',label:'Max',fmt:kfmt},
+    {k:'cr',label:'Crit',fmt:v=>pct(v)},{k:'dhr',label:'DH',fmt:v=>pct(v)},...(taken.some(r=>r.tickDamage)?[{k:'tickDamage',label:'+ Ticks',fmt:v=>v?kfmt(v):''}]:[]),
+    {k:'matches',label:'Matches'},{k:'killingBlows',label:'Killed You'}];
   const deco=rows=>rows.map(r=>({...r,avgT:r.casts?r.hits/r.casts:null,avg:safeDiv(r.damage,r.hits),cr:safeDiv(r.crits,r.hits),dhr:safeDiv(r.directHits,r.hits)}));
   table($('#cDealt'),deco(dealt),skillCols(totD,'var(--dmg)'));
-  table($('#cTaken'),deco(taken),skillCols(totT,'var(--bad)'));
+  table($('#cTaken'),deco(taken),takenCols(totT));
   const jc=[{k:'job',label:'Enemy Job',l:1},{k:'players',label:'Player-matches'},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'killingBlows',label:'Killing Blows'}];
   table($('#cJobOut'),byJob(targets),jc);table($('#cJobIn'),byJob(sources),jc);
   const oc=[{k:'name',label:'Player',l:1,fmt:(v,r)=>`${r.team?`<span class="t-${r.team}">●</span> `:''}${esc(v)}`},{k:'job',label:'Job',l:1},{k:'matches',label:'Matches'},{k:'hits',label:'Hits'},{k:'damage',label:'Damage',def:1,fmt:kfmt},{k:'killingBlows',label:'KB'}];
@@ -1004,7 +1009,7 @@ function viewCombat(v,ms){
       if(m.combatGz&&m!==SEL){m.combat=null;_unpacking.delete(m)}
       done++;if(done%10===0&&$('#cRAnote'))$('#cRAnote').textContent=`reading combat logs… ${done}/${list.length}`}}
     if(VIEW!=='combat'||!$('#cRA'))return;
-    {const su=mergeSkillUsers(list.map(skillUsers));table($('#cTaken'),deco(taken),skillCols(totT,'var(--bad)'),{expand:r=>topUsersHtml(su[r.name],true)})}
+    {const su=mergeSkillUsers(list.map(skillUsers));table($('#cTaken'),deco(taken),takenCols(totT),{expand:r=>topUsersHtml(su[r.name],true)})}
     if($('#cCC')){const per=list.map(m=>({m,a:ccAnalysis(m)})).filter(x=>x.a),hits=per.flatMap(x=>x.a.hits.map(h=>({...h,m:x.m}))),blocked=per.flatMap(x=>x.a.blocked);
       if(!hits.length)$('#cCC').innerHTML='<div class="empty">No crowd control on you recorded yet.</div>';
       else{const st=ccStats(hits);$('#cCCnote').textContent=`${per.length} match(es) · times include your ping`;
