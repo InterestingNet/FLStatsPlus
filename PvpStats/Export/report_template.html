@@ -350,9 +350,9 @@ function enhancePanels(root){
   });
 }
 /* Match detail is long: below the hero and the Match Timeline, its panels are split into tabs. */
-const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["uptime","Uptime"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
+const MTABS=[["overview","Overview"],["damage","Damage"],["heal","Healing & Shields"],["uptime","Uptime"],["pairs","Ability Pairs"],["cc","Crowd Control"],["roles","Role Actions"],["rw","Structures & Mechs"],["log","Full Log"],["all","Show everything"]];
 const mTabOf=t=>/^(Team Points|Teams|Your Team|Scoreboard)/.test(t)?'overview':/^(Your Combat Log|Biggest Casts|Your Skills|Targets|Skills Used|Who Hit You)/.test(t)?'damage'
-  :/^(Shields|Healing)/.test(t)?'heal':/^Uptime/.test(t)?'uptime':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
+  :/^(Shields|Healing)/.test(t)?'heal':/^Uptime/.test(t)?'uptime':/^(Ability Pairs|Combos Used On You)/.test(t)?'pairs':/^Crowd Control/.test(t)?'cc':/^Role Actions/.test(t)?'roles':/^(Structure Damage|Damage vs)/.test(t)?'rw':/^Full Combat Log/.test(t)?'log':null;
 /* Switching tabs must not make the page jump: a short tab (e.g. Role Actions) would shrink the page and the
    browser would snap the scroll position upward. Keep at least one screen of room under the tab bar, and if you
    were scrolled into the old tab, land at the top of the new one without an animated scroll. */
@@ -486,7 +486,7 @@ function periodCombat(m){
       for(let j=i+1;j<list.length&&list[j].t-a.t<=W;j++){const b=list[j];
         if(b.name===a.name||(sameActor&&b.other!==a.other)||seen.has(b.name))continue;seen.add(b.name);
         const x=(o[a.name+'→'+b.name]??={a:a.name,b:b.name,times:0,gap:0,dmg:0,kills:0,actors:new Set()});
-        x.times++;x.gap+=b.t-a.t;x.dmg+=a.dmg+b.dmg;if(a.kills||b.kills)x.kills++;if(sameActor)x.actors.add(a.other)}}
+        x.times++;x.gap+=b.t-a.t;x.dmg+=a.dmg+b.dmg;(x.at??=[]).push(a.t);if(a.kills||b.kills)x.kills++;if(sameActor)x.actors.add(a.other)}}
     for(const x of Object.values(o))x.actors=[...x.actors];return o};
   const top={};for(const[p,sk]of Object.entries(atk)){const e=Object.entries(sk).sort((a,b)=>b[1]-a[1])[0];if(e)top[p]={skill:e[0],dmg:e[1]}}
   return m._pc={pairs:{5:pairs(casts,5),10:pairs(casts,10)},inPairs:{5:pairs(inc,5,true),10:pairs(inc,10,true)},top};
@@ -507,6 +507,20 @@ function topUsersHtml(users,multi){
   return `<div class="dim" style="margin-bottom:4px">Top ${top.length} of ${list.length} player${list.length>1?'s':''} who used it on you</div>
    <table class="xtbl"><thead><tr><th class="l">#</th><th class="l">Player</th><th class="l">Job</th>${multi?'<th>Matches</th>':''}<th>Hits</th><th>Damage</th><th>Share</th><th>Killed You</th></tr></thead><tbody>
    ${top.map((x,i)=>`<tr><td class="l dim">${i+1}</td><td class="l">${x.team?`<span class="t-${x.team}">●</span> `:''}${esc(x.name)}</td><td class="l">${esc(x.job||'')}</td>${multi?`<td>${x.matches}</td>`:''}<td>${fmt(x.hits)}</td><td>${kfmt(x.dmg)}</td><td>${pct(x.dmg/tot,0)}</td><td>${x.kills||''}</td></tr>`).join('')}</tbody></table>`}
+/* Ability Pairs tab of one match */
+function drawMatchPairs(m){
+  if(!$('#mpPairs')||!m.combat)return;const pc=periodCombat(m);if(!pc)return;const C=m.combat;
+  const cols=inc=>pairCols(inc).filter(c=>c.k!=='matches');
+  const jump=r=>{r._n=((r._n??-1)+1)%r.at.length;const t=r.at[r._n];const casts=groupCasts(C.filter(c=>c.dir==='out'&&c.kind!=='death'),C);
+    if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,t);drawAbilityTimeline(m,casts,deathsOf(C));$('#atPanel')?.scrollIntoView({behavior:'smooth'})};
+  const rows=o=>mergePairs([o]).map((r,i)=>({...r,at:Object.values(o)[i]?.at||[]}));
+  const draw=()=>{const W=PD.win;$('#mpWin').value=String(W);
+    const a=rows(pc.pairs[W]),b=rows(pc.inPairs[W]);
+    table($('#mpPairs'),a.map(r=>({...r,first:r.at[0]})),[...cols(false),{k:'first',label:'First At',fmt:mmss}],{limit:60,onClick:jump});
+    table($('#mpIn'),b.map(r=>({...r,first:r.at[0]})),[...cols(true),{k:'first',label:'First At',fmt:mmss}],{limit:60,onClick:jump});
+    if(!a.length)$('#mpPairs').innerHTML='<div class="empty">No two skills used within this window.</div>';
+    if(!b.length)$('#mpIn').innerHTML='<div class="empty">No enemy used two skills on you within this window.</div>'};
+  $('#mpWin').onchange=e=>{PD.win=+e.target.value;try{localStorage.setItem('flp.pwin',PD.win)}catch(_){}draw()};draw()}
 function mergePairs(list){const o={};
   for(const p of list)for(const[k,x]of Object.entries(p)){const y=(o[k]??={a:x.a,b:x.b,times:0,gap:0,dmg:0,kills:0,matches:0,actors:new Set()});
     y.times+=x.times;y.gap+=x.gap;y.dmg+=x.dmg;y.kills+=x.kills;y.matches++;(x.actors||[]).forEach(a=>y.actors.add(a))}
@@ -1785,6 +1799,10 @@ function drawCombat(m){
     <div class="body"><div class="tiles" id="upTiles"></div><div style="margin-top:12px" id="upStrip"></div>
       <div class="dim" style="margin:14px 0 4px">Each life (resets when you die)</div><div id="upTbl"></div>
       <div class="dim" style="margin:14px 0 4px">Every stretch of 5s or more without hitting anyone · click to see it on the timeline</div><div id="upGaps"></div></div></section>`:''}
+  ${C?`<section class="panel"><header><h2>Ability Pairs</h2><div class="flex"><span class="dim">two of your skills within</span>
+      <select id="mpWin"><option value="5">5 seconds</option><option value="10">10 seconds</option></select></div></header>
+    <div class="body"><div class="dim" style="margin-bottom:6px">Sprint left out · each pair counts once per first skill · click a row to step through each time on the timeline</div><div id="mpPairs"></div></div></section>
+   <section class="panel"><header><h2>Combos Used On You</h2><span class="dim">the same enemy using two skills on you within the same window · click a row to step through them</span></header><div class="body" id="mpIn"></div></section>`:''}
   ${C&&(ccAnalysis(m)?.hits.length||ccAnalysis(m)?.blocked.length)?`<section class="panel"><header><h2>Crowd Control &amp; Purify</h2><span class="dim">how fast you Purified after a Stun, Heavy, Bind, Silence, Deep Freeze or Miracle of Nature · times include your ping · click a row to see it on the timeline</span></header>
     <div class="body"><div class="tiles" id="ccTiles"></div>
       <div class="grid2" style="margin-top:12px;align-items:start"><div id="ccHist"></div><div id="ccType"></div></div>
@@ -1849,7 +1867,7 @@ function drawCombat(m){
       {k:'targets',label:'Attackers'},{k:'hits',label:'Hits'},{k:'total',label:'Reflected',def:1,fmt:v=>fmt(v)},{k:'kills',label:'Kills'}],
       {noscroll:1,sort:'t',dir:1,onClick:r=>{MD.cast=r._c;if(!+MD.atWin)MD.atWin=60;centerWindowOn(m,r._c.t);drawAbilityTimeline(m,casts,deathsOf(C));showCast(m,r._c,casts);$('#atPanel').scrollIntoView({behavior:'smooth'})}});
     if(!refl.length)$('#srReflects').innerHTML='<div class="empty">No reflected damage recorded.</div>';}
-  drawCC(m);drawUptime(m);
+  drawCC(m);drawUptime(m);drawMatchPairs(m);
   if($('#raTbl')){const uses=roleActionUses(m),drawUses=name=>{const us=uses.filter(u=>u.name===name&&!u.orphan);MD.raSel=name;
       $('#raUses').innerHTML=`<div class="dim" style="margin-bottom:4px">Every ${esc(name)} · click to see it on the timeline</div><div id="raUseTbl"></div>`;
       table($('#raUseTbl'),us.map(u=>({...u,_u:u,total:u.damage+u.heal+u.healDuring+u.shield,hl:u.heal+u.healDuring})),[{k:'t',label:'Time',l:1,fmt:mmss},{k:'targets',label:'Players Hit',fmt:v=>v||''},
