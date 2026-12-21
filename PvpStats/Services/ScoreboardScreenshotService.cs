@@ -114,6 +114,8 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
 
     /// <summary>True while a screenshot is being sorted/taken.</summary>
     internal bool Busy => _step != Step.Idle;
+    private bool _buttonShown;
+    private long _nextLook;
 
     /// <summary>
     /// The "Save Screenshot" button that sits just above the results window's top-right corner while it is open.
@@ -121,8 +123,11 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
     /// </summary>
     internal void DrawButton() {
         if(!_plugin.Configuration.ScoreboardScreenshots || !(_plugin.Configuration.ScoreboardScreenshotButton ?? true)) return;
+        // while the results window isn't open, only look for it 4 times a second instead of every frame
+        if(!_buttonShown && Environment.TickCount64 < _nextLook) return;
         var addon = Window();
-        if(addon == null) return;
+        _buttonShown = addon != null;
+        if(addon == null) { _nextLook = Environment.TickCount64 + 250; return; }
         var root = addon->RootNode;
         float scale = addon->Scale > 0 ? addon->Scale : 1f;
         var vp = ImGui.GetMainViewport().Pos;
