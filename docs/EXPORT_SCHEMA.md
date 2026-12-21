@@ -21,6 +21,7 @@ This one format is used by the HTML report (embedded in `<script id="report-data
 | dutyStart, start | ISO time (UTC) | `start` = match start; every `t` below is seconds after it |
 | durationSec | int | |
 | map / mapName / mapType | string | e.g. `SealRock` / `Seal Rock` / `Seize` |
+| screenshot | string? | Frontline results-scoreboard screenshot, HTML exports only: `data:image/png;base64,…` in one-match reports, `file:///…png` link in history reports |
 | dataCenter, gameVersion, pluginVersion, localPlayer | string | `localPlayer` = "Name World" |
 | favorite, tags | bool, string | |
 | wolfMarks, seriesXP, jobXP | int | from the results screen (new in FLStats Plus) |

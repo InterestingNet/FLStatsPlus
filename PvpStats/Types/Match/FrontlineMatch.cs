@@ -18,6 +18,8 @@ public class FrontlineMatch : PvpMatch {
     public FLValidationFlag Flags { get; set; }
     public FrontlineMap? Arena { get; set; }
     public int PlayerCount { get; set; }
+    //FLStatsPlus: full path of the results-scoreboard screenshot taken for this match, if any
+    public string? ScoreboardScreenshot { get; set; }
 
     public List<FrontlinePlayer> Players { get; set; } = new();
 

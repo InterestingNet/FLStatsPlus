@@ -148,7 +148,7 @@ internal class FrontlineMatchManager : MatchManager<FrontlineMatch> {
         Plugin.Log.Debug("Fl match end 10 detour entered.");
         //stop logging on the game thread so the log isn't mutated while it's being saved
         _combatLogger?.Stop();
-        Plugin.ScoreboardShots?.ArmAfterMatch();
+        Plugin.ScoreboardShots?.MatchEnded(CurrentMatch);
         try {
 #if DEBUG
             Plugin.Functions.CreateByteDump(p2, 0x2000, "fl_match_results");

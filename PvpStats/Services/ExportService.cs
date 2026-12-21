@@ -90,6 +90,50 @@ internal class ExportService {
         }
     }
 
+    /// <summary>Where scoreboard screenshots go: the folder chosen in the settings, else the export folder.</summary>
+    internal string ScreenshotDirectory {
+        get {
+            var custom = _plugin.Configuration.ScreenshotFolder?.Trim().Trim('"');
+            if(!string.IsNullOrEmpty(custom)) {
+                try {
+                    custom = Environment.ExpandEnvironmentVariables(custom);
+                    if(Path.IsPathFullyQualified(custom)) {
+                        Directory.CreateDirectory(custom);
+                        return custom;
+                    }
+                    _plugin.Log.Warning($"Screenshot folder must be a full path, using the export folder: {custom}");
+                } catch(Exception e) {
+                    _plugin.Log.Error(e, $"Can't use screenshot folder {custom}, using the export folder");
+                }
+            }
+            return ExportDirectory;
+        }
+    }
+
+    internal string? OpenScreenshotFolder() {
+        OpenFile(ScreenshotDirectory);
+        return ScreenshotDirectory;
+    }
+
+    private enum ShotMode { None, Embed, Link }
+    private const long MaxEmbeddedShot = 12 * 1024 * 1024;
+
+    /// <summary>The match's scoreboard screenshot for an HTML report: the picture itself (one-match reports, so it works anywhere)
+    /// or a link to the file on this PC (history reports, which would get too big with every picture inside).</summary>
+    private string? ShotFor(FrontlineMatch m, ShotMode mode) {
+        if(mode == ShotMode.None || !_plugin.Configuration.ScreenshotsInExport || string.IsNullOrEmpty(m.ScoreboardScreenshot)) return null;
+        try {
+            var fi = new FileInfo(m.ScoreboardScreenshot);
+            if(!fi.Exists || !fi.Extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) return null;
+            if(mode == ShotMode.Embed && fi.Length <= MaxEmbeddedShot)
+                return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(fi.FullName));
+            return new Uri(fi.FullName).AbsoluteUri;
+        } catch(Exception e) {
+            _plugin.Log.Warning(e, $"scoreboard screenshot not added to export: {m.ScoreboardScreenshot}");
+            return null;
+        }
+    }
+
     internal List<FrontlineMatch> AllFrontlineMatches() =>
         _plugin.FLCache.Matches.Where(IsExportable).OrderBy(x => x.DutyStartTime).ToList();
 
@@ -111,7 +155,7 @@ internal class ExportService {
             timeline ??= _plugin.FLCache.GetTimeline(match);
             var report = new ReportDto {
                 Mode = "match",
-                Matches = [BuildMatch(match, timeline, includeRawCombat: true)],
+                Matches = [BuildMatch(match, timeline, includeRawCombat: true, ShotMode.Embed)],
             };
             var name = $"FL_{Stamp(match.DutyStartTime)}_{Safe(MatchHelper.GetFrontlineArenaName(match.Arena))}.html";
             return WriteHtml(report, name);
@@ -126,7 +170,7 @@ internal class ExportService {
             // every match keeps its full combat log, gzip-compressed (the report unpacks a match when you open it)
             var report = new ReportDto {
                 Mode = "history",
-                Matches = list.Select(m => PackCombat(BuildMatch(m, _plugin.FLCache.GetTimeline(m), true))).ToList(),
+                Matches = list.Select(m => PackCombat(BuildMatch(m, _plugin.FLCache.GetTimeline(m), true, ShotMode.Link))).ToList(),
             };
             return WriteHtml(report, $"FL_history_{Stamp(DateTime.UtcNow)}_{list.Count}matches.html");
         });
@@ -449,7 +493,7 @@ internal class ExportService {
 
     // ───────────────────────────── building the export model ─────────────────────────────
 
-    private MatchDto BuildMatch(FrontlineMatch m, FrontlineMatchTimeline? tl, bool includeRawCombat) {
+    private MatchDto BuildMatch(FrontlineMatch m, FrontlineMatchTimeline? tl, bool includeRawCombat, ShotMode shot = ShotMode.None) {
         var t0 = m.MatchStartTime ?? m.DutyStartTime;
         double Rel(DateTime t) => Math.Round((t - t0).TotalSeconds, 2);
 
@@ -461,6 +505,7 @@ internal class ExportService {
             Map = m.Arena?.ToString(),
             MapName = MatchHelper.GetFrontlineArenaName(m.Arena),
             MapType = MatchHelper.GetFrontlineArenaType(m.Arena),
+            Screenshot = ShotFor(m, shot),
             DataCenter = m.DataCenter,
             GameVersion = m.GameVersion,
             PluginVersion = m.PluginVersion,
@@ -880,6 +925,8 @@ internal class ExportService {
         public int? MomentaryPointDeficit { get; set; }
         public Dictionary<string, TeamDto> Teams { get; set; } = [];
         public List<PlayerDto> Players { get; set; } = [];
+        /// <summary>results-scoreboard screenshot: data:image/png;base64,… or file:///… on the PC that exported it</summary>
+        public string? Screenshot { get; set; }
         /// <summary>team → [[seconds, points], ...]</summary>
         public Dictionary<string, List<double[]>>? TeamPoints { get; set; }
         /// <summary>Your shield whenever it changed: [[seconds, shield HP, % of max HP], ...]</summary>

@@ -41,7 +41,16 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         _plugin.Framework.Update -= OnUpdate;
     }
 
-    /// <summary>Called when the Frontline results arrive.</summary>
+    private PvpStats.Types.Match.FrontlineMatch? _lastMatch;
+    private DateTime _lastMatchEnd;
+
+    /// <summary>Called when the Frontline results arrive: remembers which match the next screenshot belongs to.</summary>
+    internal void MatchEnded(PvpStats.Types.Match.FrontlineMatch? match) {
+        _lastMatch = match;
+        _lastMatchEnd = DateTime.UtcNow;
+        ArmAfterMatch();
+    }
+
     internal void ArmAfterMatch() {
         if(!_plugin.Configuration.ScoreboardScreenshots || !(_plugin.Configuration.ScoreboardScreenshotFL ?? false)) return;
         Arm(false, TimeSpan.FromMinutes(2));
@@ -157,6 +166,23 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         }
     }
 
+    /// <summary>Remembers the screenshot on the match so HTML exports can show it, and refreshes the auto-exported report.</summary>
+    private void LinkToMatch(PvpStats.Types.Match.FrontlineMatch match, string path) {
+        _plugin.DataQueue.QueueDataOperation(async () => {
+            try {
+                match.ScoreboardScreenshot = path;
+                await _plugin.FLCache.UpdateMatch(match);
+                // the match report was already written when the match ended; write it again with the picture
+                if((_plugin.Configuration.AutoExportFLMatchHtml ?? false) && _plugin.Configuration.ScreenshotsInExport && match.IsCompleted) {
+                    var report = await _plugin.Exporter.ExportFrontlineMatchHtml(match);
+                    if(report != null) _plugin.ChatGui.Print($"[FLStats Plus] Match report updated with the screenshot: {report}");
+                }
+            } catch(Exception e) {
+                _plugin.Log.Error(e, "linking scoreboard screenshot to match failed");
+            }
+        });
+    }
+
     // ---------- reading and pressing the column header ----------
 
     private static string TextOf(AtkResNode* node) {
@@ -232,8 +258,10 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         int x = (int)root->ScreenX, y = (int)root->ScreenY;
         int w = (int)Math.Ceiling(root->Width * scale), h = (int)Math.Ceiling(root->Height * scale);
         bool crop = _plugin.Configuration.ScoreboardScreenshotCrop ?? true;
-        string dir = _plugin.Exporter.ExportDirectory;
+        string dir = _plugin.Exporter.ScreenshotDirectory;
         bool manual = _manual;
+        // the results window belongs to the match that just ended (checked again before saving the link)
+        var match = _lastMatch != null && DateTime.UtcNow - _lastMatchEnd < TimeSpan.FromMinutes(15) ? _lastMatch : null;
         System.Threading.Tasks.Task.Run(() => {
             try {
                 var shot = Capture(hwnd, crop ? (x, y, w, h) : null);
@@ -242,9 +270,13 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
                     return;
                 }
                 Directory.CreateDirectory(dir);
-                var path = Path.Combine(dir, $"FL_scoreboard_{DateTime.Now:yyyy-MM-dd_HHmmss}.png");
+                var name = match != null
+                    ? $"FL_scoreboard_{match.DutyStartTime.ToLocalTime():yyyy-MM-dd_HHmm}_{DateTime.Now:HHmmss}.png"
+                    : $"FL_scoreboard_{DateTime.Now:yyyy-MM-dd_HHmmss}.png";
+                var path = Path.Combine(dir, name);
                 File.WriteAllBytes(path, shot);
                 _plugin.ChatGui.Print($"[FLStats Plus] Scoreboard screenshot saved: {path}");
+                if(match != null) LinkToMatch(match, path);
             } catch(Exception e) {
                 _plugin.Log.Error(e, "scoreboard capture failed");
                 if(manual) _plugin.ChatGui.PrintError("[FLStats Plus] Scoreboard screenshot failed, see /xllog.");

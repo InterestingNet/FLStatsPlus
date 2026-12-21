@@ -22,6 +22,7 @@ internal class ConfigWindow : Window {
     private readonly FileDialogManager _folderDialog = new();
     private string? _exportFolderEdit;
     private string? _checkedFolder, _usedFolder;
+    private string? _shotFolderEdit;
     private PlayerAliasLink _newManualLink;
     private string[] _linksVerbCombo = new[] { "IS", "IS NOT" };
     private List<PlayerAliasLink> ManualLinks { get; set; } = new();
@@ -818,7 +819,7 @@ internal class ConfigWindow : Window {
             _plugin.Configuration.ScoreboardScreenshots = shots;
             _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
         }
-        if(ImGui.IsItemHovered()) ImGui.SetTooltip("Saves a PNG of the results scoreboard, sorted by Damage Dealt, to your export folder.");
+        if(ImGui.IsItemHovered()) ImGui.SetTooltip("Saves a PNG of the results scoreboard, sorted by Damage Dealt, to your screenshot folder.");
         if(shots) {
             ImGui.Indent();
             bool shotBtn = _plugin.Configuration.ScoreboardScreenshotButton ?? true;
@@ -841,7 +842,14 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.ScoreboardScreenshotCrop = shotCrop;
                 _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
             }
-            ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png in the export folder. You can also type {BuildFlavor.CommandPrefix}shot while the results are open.");
+            DrawScreenshotFolder();
+            bool inExport = _plugin.Configuration.ScreenshotsInExport;
+            if(ImGui.Checkbox("Show the screenshot in that match's HTML export", ref inExport)) {
+                _plugin.Configuration.ScreenshotsInExport = inExport;
+                _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+            }
+            ImGuiHelper.HelpMarker("One-match reports carry the picture inside them, so it shows anywhere. History reports link to the file on this PC instead (they'd get too big otherwise), so the pictures show while the file is still in your screenshot folder.");
+            ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png. You can also type {BuildFlavor.CommandPrefix}shot while the results are open.");
             ImGui.Unindent();
         }
         bool enableCombatLogRW = _plugin.Configuration.EnableCombatLogRW ?? true;
@@ -883,6 +891,41 @@ internal class ConfigWindow : Window {
         _plugin.DataQueue.QueueDataOperation(() => {
             _plugin.Configuration.Save();
         });
+    }
+
+    private void DrawScreenshotFolder() {
+        var exporter = _plugin.Exporter;
+        ImGui.TextUnformatted("Screenshot folder:");
+        _shotFolderEdit ??= _plugin.Configuration.ScreenshotFolder ?? "";
+        var edit = _shotFolderEdit;
+        ImGui.SetNextItemWidth(Math.Max(200f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X - 250f * ImGuiHelpers.GlobalScale));
+        if(ImGui.InputTextWithHint("##shotFolder", "same as the export folder", ref edit, 512)) {
+            _shotFolderEdit = edit;
+        }
+        if(ImGui.IsItemDeactivatedAfterEdit()) SetScreenshotFolder(_shotFolderEdit);
+        ImGuiHelper.WrappedTooltip("Paste a folder path, or use Browse. Leave empty to save screenshots in the export folder.");
+        ImGui.SameLine();
+        if(ImGui.Button("Browse…##shotFolder")) {
+            _folderDialog.OpenFolderDialog("Choose screenshot folder", (ok, path) => {
+                if(ok && !string.IsNullOrEmpty(path)) SetScreenshotFolder(path);
+            }, exporter.ScreenshotDirectory, true);
+        }
+        ImGui.SameLine();
+        if(ImGui.Button("Open##shotFolder")) exporter.OpenScreenshotFolder();
+        ImGui.SameLine();
+        using(ImRaii.Disabled(string.IsNullOrEmpty(_plugin.Configuration.ScreenshotFolder))) {
+            if(ImGui.Button("Default##shotFolder")) SetScreenshotFolder(null);
+        }
+        var custom = _plugin.Configuration.ScreenshotFolder?.Trim().Trim('"');
+        if(!string.IsNullOrEmpty(custom) && !Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(custom)))
+            ImGui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), "That folder can't be used (it must be a full path like C:\\Users\\you\\Pictures\\FL). Saving to the export folder instead.");
+    }
+
+    private void SetScreenshotFolder(string? folder) {
+        folder = folder?.Trim().Trim('"');
+        _plugin.Configuration.ScreenshotFolder = string.IsNullOrEmpty(folder) ? null : folder;
+        _shotFolderEdit = null;
+        _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
     }
 
     private void DrawExportFolder() {

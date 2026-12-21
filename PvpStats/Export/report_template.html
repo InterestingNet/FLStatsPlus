@@ -695,7 +695,7 @@ function viewMatches(v,ms){
     cer:m._you?.ceruleum,mech:mechSec(m._you),core:m._team?m.teams[m._team]?.core:null}));
   table($('#tbl'),rows,[
     {k:'t',label:'Start Time',l:1,fmt:(v,r)=>`${r.fav?'<span style="color:var(--gold)">★</span> ':''}${dt(v)}`,def:1},
-    {k:'map',label:'Map',l:1,fmt:(v,r)=>RW?esc(v):`${esc(v)} <span class="pill">${esc(r.type)}</span>`},
+    {k:'map',label:'Map',l:1,fmt:(v,r)=>(RW?esc(v):`${esc(v)} <span class="pill">${esc(r.type)}</span>`)+(shotSrc(r.m)?' <span title="has a scoreboard screenshot">📷</span>':'')},
     {k:'job',label:'Job',l:1},{k:'team',label:'Team',l:1,fmt:teamTxt},{k:'place',label:'Result',fmt:placeTxt},
     {k:'pts',label:'Team Pts',fmt:v=>fmt(v),fl:1},{k:'core',label:'Your Core',fmt:v=>v==null?'—':v+'%',rw:1,title:'Your core integrity at the end'},{k:'dur',label:'Duration',fmt:mmss},
     {k:'k',label:'K'},{k:'d',label:'D'},{k:'a',label:'A'},{k:'dmg',label:'Dmg to PCs',fmt:kfmt},{k:'hp',label:'HP Rest.',fmt:kfmt},
@@ -1341,6 +1341,14 @@ function drawUptime(m){
 }
 /* ─────────── Match detail ─────────── */
 const MD={upWin:3,upNpc:false,tab:(()=>{try{return localStorage.getItem('flp.mtab')||'overview'}catch(e){return'overview'}})(),totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
+/* scoreboard screenshot: only a PNG carried inside the report or a file:/// link written by the plugin */
+const shotSrc=m=>{const s=m.screenshot||'';return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s)||/^file:\/\/\/[^\s'"<>`]+\.png$/i.test(s)?s:null};
+function drawShot(m){
+  const host=$('#shotBody'),src=shotSrc(m);if(!host||!src)return;
+  const img=new Image();img.alt='Results scoreboard';img.style.cssText='max-width:100%;height:auto;border-radius:4px;border:1px solid var(--line);cursor:zoom-in;display:block';
+  img.onerror=()=>{host.innerHTML='<div class="empty">The screenshot file isn\'t on this PC any more (it was moved, deleted, or this report was opened somewhere else). One-match exports carry the picture inside them.</div>'};
+  img.onclick=()=>{const w=window.open();if(w){w.document.title='Scoreboard';const i=w.document.createElement('img');i.src=src;i.style.maxWidth='100%';w.document.body.style.cssText='margin:0;background:#111';w.document.body.appendChild(i)}};
+  img.src=src;host.appendChild(img)}
 function viewMatch(v){
   const m=SEL;if(!m){v.innerHTML='<div class="empty">Select a match.</div>';return}
   if(m.combatGz&&!m.combat){v.innerHTML='<section class="panel"><div class="empty">Unpacking combat log…</div></section>';
@@ -1387,7 +1395,10 @@ function viewMatch(v){
     <div class="flex"><button class="btn ${MD.totals?'on':''}" id="tTot">Team totals</button><button class="btn ${MD.pct?'on':''}" id="tPct">% of team</button>
     <select id="tGroup"><option value="team">Group by team</option><option value="alli">Group by alliance</option><option value="none">No grouping</option></select></div></header>
     <div class="body" id="sb"></div></section>
+  ${shotSrc(m)?`<section class="panel"><header><h2>Scoreboard Screenshot</h2><span class="dim">${shotSrc(m).startsWith('data:')?'taken by FLStats Plus at the end of the match':'linked from your screenshot folder · shows on the PC that took it'} · click to open full size</span></header>
+    <div class="body" id="shotBody"></div></section>`:''}
   <div id="combatHost"></div>`;
+  drawShot(m);
   if(idx>0)$('#prevM')&&($('#prevM').onclick=()=>openMatch(ALL[idx-1]));
   if(idx<ALL.length-1)$('#nextM')&&($('#nextM').onclick=()=>openMatch(ALL[idx+1]));
   $('#mJson').onclick=e=>busy(e.target,async()=>{const[full]=await fullMatches([m]);dl(`${PFX}_${m.mapName.replace(/\W/g,'')}_${m.start.slice(0,16).replace(/\D/g,'')}.json`,JSON.stringify(full,null,1),'application/json')});
