@@ -252,8 +252,16 @@ internal class ConfigWindow : Window {
     private void DrawAccentSettings() {
         ImGui.TextColored(_plugin.Configuration.Colors.Header, "Theme Colour");
         var acc = Theme.CurrentAccent;
-        // live preview while dragging, saved when you let go
-        if(ImGui.ColorEdit3("Accent colour##flpAccent", ref acc, ImGuiColorEditFlags.DisplayHex | ImGuiColorEditFlags.NoAlpha)) {
+        // colour wheel: drag the ring for the colour and the triangle for how light/strong it is;
+        // the windows recolour live while dragging and the choice is saved when you let go
+        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
+        if(ImGui.ColorPicker3("##flpAccentWheel", ref acc, ImGuiColorEditFlags.PickerHueWheel | ImGuiColorEditFlags.NoAlpha
+            | ImGuiColorEditFlags.NoSidePreview | ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel)) {
+            Theme.SetAccent(acc);
+        }
+        if(ImGui.IsItemDeactivatedAfterEdit()) SaveAccent(Theme.CurrentAccent);
+        ImGui.SetNextItemWidth(160f * ImGuiHelpers.GlobalScale);
+        if(ImGui.ColorEdit3("Accent colour##flpAccent", ref acc, ImGuiColorEditFlags.DisplayHex | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoPicker)) {
             Theme.SetAccent(acc);
         }
         if(ImGui.IsItemDeactivatedAfterEdit()) SaveAccent(Theme.CurrentAccent);

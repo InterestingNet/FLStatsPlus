@@ -35,8 +35,16 @@ nav button:hover:not(.on){border-color:var(--gold);color:var(--text)}
 .xcar.xnone{border-color:transparent;cursor:default}.xcar:hover{border-color:var(--gold)}
 tr.xrow>td{background:rgba(var(--acc-rgb),.06);padding:8px 10px 10px 34px!important;text-align:left}
 .xtbl{width:auto;min-width:60%;font-size:12px}.xtbl th,.xtbl td{padding:3px 10px}
-.accpick{display:inline-flex;align-items:center;gap:6px}.accpick input{width:22px;height:18px;padding:0;border:1px solid var(--line);border-radius:3px;background:none;cursor:pointer}
-.accpick input::-webkit-color-swatch-wrapper{padding:0}.accpick input::-webkit-color-swatch{border:none;border-radius:2px}
+.accwrap{position:relative;display:inline-block}.accpick{display:inline-flex;align-items:center;gap:6px}
+.accsw{display:inline-block;width:16px;height:16px;border-radius:50%;background:var(--gold);border:1px solid rgba(255,255,255,.35)}
+.accpop{position:absolute;right:0;top:calc(100% + 6px);z-index:50;background:#10131a;border:1px solid var(--line);border-radius:8px;padding:12px;box-shadow:0 10px 30px rgba(0,0,0,.6);width:226px}
+.accwheel{position:relative;width:200px;height:200px;margin:0 auto 10px;touch-action:none;cursor:crosshair}
+.accwheel canvas{width:200px;height:200px;border-radius:50%;display:block}
+.accknob{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.7),0 2px 6px rgba(0,0,0,.6);pointer-events:none}
+.accknob::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:7px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.accrow{display:flex;align-items:center;gap:8px;margin-top:8px}.accrow input[type=range]{flex:1;accent-color:var(--gold)}
+.accpre{flex-wrap:nowrap;gap:4px;justify-content:space-between}.accpre button{width:20px;height:20px;border-radius:50%;border:1px solid rgba(255,255,255,.25);cursor:pointer;padding:0}
+#accHex{width:78px;background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:3px;padding:4px 6px;font:12px monospace}
 .msub button{background:none;border:1px solid transparent;color:var(--dim);padding:5px 12px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px}
 .msub button:hover{color:var(--text);border-color:var(--line)}
 .msub button.on{color:var(--text);border-color:var(--gold);background:rgba(var(--acc-rgb),.16)}
@@ -106,8 +114,13 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       <button class="btn" id="btnJson" title="Download the filtered matches as JSON">Download JSON</button>
       <button class="btn" id="btnCsv" title="Download the filtered scoreboards (all players) as CSV">Download CSV</button>
       <button class="btn" id="btnCombatCsv" title="Download every hit from your combat logs in the filtered matches as CSV">Download combat log CSV</button>
-      <label class="btn accpick" title="Change the report's accent colour (remembered in this browser)">Colour <input type="color" id="accentPick"></label>
-      <button class="btn" id="accentReset" title="Back to the colour this report was exported with">↺</button>
+      <span class="accwrap"><button class="btn accpick" id="accentBtn" title="Change the report's accent colour (remembered in this browser)">Colour <span class="accsw" id="accentSw"></span></button>
+        <div class="accpop" id="accentPop" hidden>
+          <div class="accwheel"><canvas id="accWheel" width="200" height="200"></canvas><div class="accknob" id="accKnob"></div></div>
+          <div class="accrow"><span class="dim">Brightness</span><input type="range" id="accVal" min="25" max="100" step="1"></div>
+          <div class="accrow accpre" id="accPre"></div>
+          <div class="accrow"><input id="accHex" maxlength="7" spellcheck="false"><button class="btn" id="accentReset" title="Back to the colour this report was exported with">Reset</button><button class="btn" id="accDone">Done</button></div>
+        </div></span>
       <label class="btn" title="Combine another FLStats Plus export (e.g. another character) into this view">Merge export…<input type="file" id="mergeFile" accept=".html,.json" hidden></label>
     </div>
   </div>
@@ -149,12 +162,42 @@ function applyAccent(hex){
   const h=x=>'#'+x.map(v=>v.toString(16).padStart(2,'0')).join(''),st=document.documentElement.style;
   st.setProperty('--gold',hex);st.setProperty('--gold2',h(mix(c,[255,255,255],.55)));st.setProperty('--acc-rgb',c.join(','));
   st.setProperty('--glow',h(mix([12,14,19],c,.16)));st.setProperty('--line',h(mix([20,22,29],c,.16)));
-  const pk=document.getElementById('accentPick');if(pk)pk.value=hex;return hex}
+  return hex}
 let ACCENT=(()=>{try{return localStorage.getItem('flp.accent')||ACC_DEFAULT}catch(e){return ACC_DEFAULT}})();
 ACCENT=applyAccent(ACCENT);
-document.getElementById('accentPick').oninput=e=>{ACCENT=applyAccent(e.target.value)};
-document.getElementById('accentPick').onchange=e=>{ACCENT=applyAccent(e.target.value);try{localStorage.setItem('flp.accent',ACCENT)}catch(_){}};
-document.getElementById('accentReset').onclick=()=>{ACCENT=applyAccent(ACC_DEFAULT);try{localStorage.removeItem('flp.accent')}catch(_){}};
+/* colour wheel: angle = hue, distance from the middle = how strong the colour is, slider = brightness */
+(()=>{const pop=document.getElementById('accentPop'),cv=document.getElementById('accWheel'),knob=document.getElementById('accKnob'),
+  val=document.getElementById('accVal'),hexIn=document.getElementById('accHex'),cx=cv.getContext('2d'),R=100;
+  const hsv2rgb=(h,s,v)=>{const f=n=>{const k=(n+h/60)%6;return Math.round(255*(v-v*s*Math.max(0,Math.min(k,4-k,1))))};return[f(5),f(3),f(1)]};
+  const rgb2hsv=([r,g,b])=>{r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;let h=0;
+    if(d){h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;if(h<0)h+=360}return{h,s:mx?d/mx:0,v:mx}};
+  const toHex=c=>'#'+c.map(x=>x.toString(16).padStart(2,'0')).join(''),fromHex=h=>{const n=parseInt(h.slice(1),16);return[n>>16&255,n>>8&255,n&255]};
+  let cur=rgb2hsv(fromHex(ACCENT));
+  const paint=()=>{const img=cx.createImageData(200,200),d=img.data;
+    for(let y=0;y<200;y++)for(let x=0;x<200;x++){const dx=x-R+.5,dy=y-R+.5,r=Math.hypot(dx,dy),i=(y*200+x)*4;
+      if(r>R){d[i+3]=0;continue}const c=hsv2rgb((Math.atan2(dy,dx)*180/Math.PI+360)%360,Math.min(1,r/R),cur.v);
+      d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];d[i+3]=r>R-1?Math.round(255*(R-r)):255}
+    cx.putImageData(img,0,0)};
+  const place=()=>{const a=cur.h*Math.PI/180;knob.style.left=(R+Math.cos(a)*cur.s*R)+'px';knob.style.top=(R+Math.sin(a)*cur.s*R)+'px';
+    knob.style.background=toHex(hsv2rgb(cur.h,cur.s,cur.v));val.value=Math.round(cur.v*100);hexIn.value=ACCENT};
+  const set=(save)=>{ACCENT=applyAccent(toHex(hsv2rgb(cur.h,cur.s,cur.v)));place();if(save)try{localStorage.setItem('flp.accent',ACCENT)}catch(_){}};
+  const from=(hex,save)=>{cur=rgb2hsv(fromHex(hex));paint();ACCENT=applyAccent(hex);place();if(save)try{localStorage.setItem('flp.accent',ACCENT)}catch(_){}};
+  const pick=e=>{const b=cv.getBoundingClientRect(),dx=e.clientX-b.left-R,dy=e.clientY-b.top-R;
+    cur.h=(Math.atan2(dy,dx)*180/Math.PI+360)%360;cur.s=Math.min(1,Math.hypot(dx,dy)/R);set(false)};
+  const wheel=cv.parentElement;let drag=false;
+  wheel.onpointerdown=e=>{drag=true;wheel.setPointerCapture(e.pointerId);pick(e)};
+  wheel.onpointermove=e=>{if(drag)pick(e)};
+  wheel.onpointerup=wheel.onpointercancel=()=>{if(drag){drag=false;set(true)}};
+  val.oninput=()=>{cur.v=val.value/100;paint();set(false)};val.onchange=()=>set(true);
+  hexIn.onchange=()=>{const h=hexIn.value.trim().replace(/^([^#])/,'#$1');if(/^#[0-9a-f]{6}$/i.test(h))from(h.toLowerCase(),true);else hexIn.value=ACCENT};
+  const pre=document.getElementById('accPre');
+  ['#4f8fd9','#3fb5b0','#4fb87a','#d9a84f','#e2774a','#d9534f','#d96aa7','#8f6ad9'].forEach(h=>{const b=document.createElement('button');b.style.background=h;b.title=h;b.onclick=()=>from(h,true);pre.appendChild(b)});
+  document.getElementById('accentReset').onclick=()=>{from(ACC_DEFAULT,false);try{localStorage.removeItem('flp.accent')}catch(_){}};
+  const close=()=>{pop.hidden=true};
+  document.getElementById('accDone').onclick=close;
+  document.getElementById('accentBtn').onclick=e=>{e.stopPropagation();pop.hidden=!pop.hidden;if(!pop.hidden){cur=rgb2hsv(fromHex(ACCENT));paint();place()}};
+  pop.onclick=e=>e.stopPropagation();document.addEventListener('click',close);document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+})();
 const GAME=RW?'Rival Wings':'Frontline',PFX=RW?'RW':'FL';
 const TEAMS=RW?["Falcons","Ravens"]:["Maelstrom","Adders","Flames"];
 const ALLI=RW?["A","B","C","D","E","F"]:["A","B","C"];
