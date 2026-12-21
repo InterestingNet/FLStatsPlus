@@ -252,16 +252,24 @@ internal class ConfigWindow : Window {
     private float _wheelValue = -1f;
     private float _wheelHue, _wheelSat;
 
+    // h, s, v and r, g, b all 0..1
     private static Vector3 HsvToRgb(float h, float s, float v) {
-        float r, g, b;
-        ImGui.ColorConvertHSVtoRGB(h, s, v, out r, out g, out b);
-        return new(r, g, b);
+        float F(float n) { float k = (n + h * 6f) % 6f; return v - v * s * Math.Clamp(Math.Min(k, 4f - k), 0f, 1f); }
+        return new(F(5), F(3), F(1));
+    }
+    private static (float H, float S, float V) RgbToHsv(Vector3 c) {
+        float mx = Math.Max(c.X, Math.Max(c.Y, c.Z)), mn = Math.Min(c.X, Math.Min(c.Y, c.Z)), d = mx - mn, h = 0f;
+        if(d > 0f) {
+            h = mx == c.X ? ((c.Y - c.Z) / d) % 6f : mx == c.Y ? (c.Z - c.X) / d + 2f : (c.X - c.Y) / d + 4f;
+            h /= 6f; if(h < 0f) h += 1f;
+        }
+        return (h, mx > 0f ? d / mx : 0f, mx);
     }
 
     /// <summary>Disc colour wheel with a draggable dropper and a brightness slider. Returns true while the colour changes.</summary>
     private bool DrawAccentWheel(ref Vector3 color) {
         float scale = ImGuiHelpers.GlobalScale, radius = 90f * scale;
-        ImGui.ColorConvertRGBtoHSV(color.X, color.Y, color.Z, out var h, out var s, out var v);
+        var (h, s, v) = RgbToHsv(color);
         if(_wheelValue < 0f || !ImGui.IsMouseDown(ImGuiMouseButton.Left)) { _wheelHue = h; _wheelSat = s; _wheelValue = v; }
         var origin = ImGui.GetCursorScreenPos();
         var center = origin + new Vector2(radius, radius);
