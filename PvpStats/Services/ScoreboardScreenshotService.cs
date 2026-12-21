@@ -166,23 +166,6 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         }
     }
 
-    /// <summary>Remembers the screenshot on the match so HTML exports can show it, and refreshes the auto-exported report.</summary>
-    private void LinkToMatch(PvpStats.Types.Match.FrontlineMatch match, string path) {
-        _plugin.DataQueue.QueueDataOperation(async () => {
-            try {
-                match.ScoreboardScreenshot = path;
-                await _plugin.FLCache.UpdateMatch(match);
-                // the match report was already written when the match ended; write it again with the picture
-                if((_plugin.Configuration.AutoExportFLMatchHtml ?? false) && _plugin.Configuration.ScreenshotsInExport && match.IsCompleted) {
-                    var report = await _plugin.Exporter.ExportFrontlineMatchHtml(match);
-                    if(report != null) _plugin.ChatGui.Print($"[FLStats Plus] Match report updated with the screenshot: {report}");
-                }
-            } catch(Exception e) {
-                _plugin.Log.Error(e, "linking scoreboard screenshot to match failed");
-            }
-        });
-    }
-
     // ---------- reading and pressing the column header ----------
 
     private static string TextOf(AtkResNode* node) {
@@ -276,7 +259,7 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
                 var path = Path.Combine(dir, name);
                 File.WriteAllBytes(path, shot);
                 _plugin.ChatGui.Print($"[FLStats Plus] Scoreboard screenshot saved: {path}");
-                if(match != null) LinkToMatch(match, path);
+                if(match != null) ScreenshotLinker.LinkToMatch(_plugin, match, path);
             } catch(Exception e) {
                 _plugin.Log.Error(e, "scoreboard capture failed");
                 if(manual) _plugin.ChatGui.PrintError("[FLStats Plus] Scoreboard screenshot failed, see /xllog.");
@@ -410,4 +393,25 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint hdc);
     [DllImport("gdi32.dll")] private static extern bool BitBlt(nint dst, int x, int y, int w, int h, nint src, int sx, int sy, uint rop);
     [DllImport("gdi32.dll")] private static extern int GetDIBits(nint hdc, nint bmp, uint start, uint lines, byte* bits, ref BITMAPINFOHEADER bi, uint usage);
+}
+
+/// <summary>Kept outside the unsafe screenshot class: async code isn't allowed in an unsafe context.</summary>
+internal static class ScreenshotLinker {
+    /// <summary>Remembers the screenshot on the match so HTML exports can show it, and refreshes the auto-exported report.</summary>
+    internal static void LinkToMatch(Plugin _plugin, PvpStats.Types.Match.FrontlineMatch match, string path) {
+        _plugin.DataQueue.QueueDataOperation(async () => {
+            try {
+                match.ScoreboardScreenshot = path;
+                await _plugin.FLCache.UpdateMatch(match);
+                // the match report was already written when the match ended; write it again with the picture
+                if((_plugin.Configuration.AutoExportFLMatchHtml ?? false) && _plugin.Configuration.ScreenshotsInExport && match.IsCompleted) {
+                    var report = await _plugin.Exporter.ExportFrontlineMatchHtml(match);
+                    if(report != null) _plugin.ChatGui.Print($"[FLStats Plus] Match report updated with the screenshot: {report}");
+                }
+            } catch(Exception e) {
+                _plugin.Log.Error(e, "linking scoreboard screenshot to match failed");
+            }
+        });
+    }
+
 }
