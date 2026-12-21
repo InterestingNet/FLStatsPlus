@@ -64,6 +64,8 @@ internal class WindowManager : IDisposable {
         _plugin.ClientState.Login += OnLogin;
     }
     private void DrawUI() {
+        // keep our own windows out of the scoreboard screenshot
+        if(_plugin.ScoreboardShots?.HidePluginWindows == true) return;
         if(!BuildFlavor.UseReportTheme) {
             WindowSystem.Draw();
             return;

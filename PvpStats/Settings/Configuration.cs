@@ -26,6 +26,12 @@ public class Configuration : IPluginConfiguration {
     public bool? EnableTimelineFL { get; set; }
     public bool? EnableCombatLogFL { get; set; }
     public bool? AutoExportFLMatchHtml { get; set; }
+    /// <summary>Save a PNG of the Frontline results scoreboard when it opens.</summary>
+    public bool? ScoreboardScreenshotFL { get; set; }
+    /// <summary>Sort the scoreboard by Damage Dealt before taking it.</summary>
+    public bool? ScoreboardScreenshotSort { get; set; }
+    /// <summary>Only the scoreboard window instead of the whole game window.</summary>
+    public bool? ScoreboardScreenshotCrop { get; set; }
     /// <summary>Where HTML/JSON/CSV exports are saved. Empty = the plugin's config folder\exports.</summary>
     public string? ExportFolder { get; set; }
     public bool? EnableTimelineRW { get; set; }

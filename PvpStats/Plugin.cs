@@ -32,6 +32,7 @@ public sealed class Plugin : IDisposable {
     private const string ConfigCommandName = BuildFlavor.CommandPrefix + "config";
     private const string LastMatchCommandName = BuildFlavor.CommandPrefix + "last";
     private const string ExportCommandName = BuildFlavor.CommandPrefix + "export";
+    private const string ShotCommandName = BuildFlavor.CommandPrefix + "shot";
 
     internal static IPluginLog Log2;
 
@@ -68,6 +69,7 @@ public sealed class Plugin : IDisposable {
     internal IpcService Ipc { get; init; }
     internal StorageService Storage { get; init; }
     internal ExportService Exporter { get; init; }
+    internal ScoreboardScreenshotService? ScoreboardShots { get; private set; }
     internal CCMatchCacheService CCCache { get; init; }
     internal FLMatchCacheService FLCache { get; init; }
     internal RWMatchCacheService RWCache { get; init; }
@@ -178,6 +180,10 @@ public sealed class Plugin : IDisposable {
             CommandManager.AddHandler(LastMatchCommandName, new CommandInfo(OnLastMatchCommand) {
                 HelpMessage = "Opens match details window of last played match."
             });
+            ScoreboardShots = new(this);
+            CommandManager.AddHandler(ShotCommandName, new CommandInfo((_, _) => ScoreboardShots?.ArmManual()) {
+                HelpMessage = "Saves a screenshot of the Frontline results scoreboard (sorted by Damage Dealt) while it is open."
+            });
             CommandManager.AddHandler(ExportCommandName, new CommandInfo(OnExportCommand) {
                 HelpMessage = "Export Frontline data. /flpexport → last match as HTML. /flpexport all → full Frontline history as HTML. /flpexport json | csv → full history as JSON/CSV. /flpexport folder → open export folder. Add rw for Rival Wings: /flpexport rw, /flpexport rw all, /flpexport rw json | csv."
             });
@@ -210,6 +216,8 @@ public sealed class Plugin : IDisposable {
         CommandManager.RemoveHandler(ConfigCommandName);
         CommandManager.RemoveHandler(LastMatchCommandName);
         CommandManager.RemoveHandler(ExportCommandName);
+        CommandManager.RemoveHandler(ShotCommandName);
+        ScoreboardShots?.Dispose();
 #if DEBUG
         CommandManager.RemoveHandler(DebugCommandName);
 #endif
