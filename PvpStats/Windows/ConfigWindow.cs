@@ -827,23 +827,6 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.ScoreboardScreenshotButton = shotBtn;
                 _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
             }
-            if(shotBtn) {
-                ImGui.Indent();
-                var off = new Vector2(_plugin.Configuration.ScreenshotButtonOffsetX, _plugin.Configuration.ScreenshotButtonOffsetY);
-                ImGui.SetNextItemWidth(220f * ImGuiHelpers.GlobalScale);
-                if(ImGui.DragFloat2("Button position (left/right, up/down)##shotOff", ref off, 0.5f, -300f, 300f, "%.0f")) {
-                    _plugin.Configuration.ScreenshotButtonOffsetX = off.X;
-                    _plugin.Configuration.ScreenshotButtonOffsetY = off.Y;
-                }
-                if(ImGui.IsItemDeactivatedAfterEdit()) _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
-                ImGui.SameLine();
-                if(ImGui.Button("Reset##shotOff")) {
-                    _plugin.Configuration.ScreenshotButtonOffsetX = _plugin.Configuration.ScreenshotButtonOffsetY = 0f;
-                    _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
-                }
-                ImGuiHelper.HelpMarker("Drag to move the button if it doesn't sit right on your screen; open the results window to see it move live.");
-                ImGui.Unindent();
-            }
             bool shotFL = _plugin.Configuration.ScoreboardScreenshotFL ?? false;
             if(ImGui.Checkbox("Also take one automatically after each match", ref shotFL)) {
                 _plugin.Configuration.ScoreboardScreenshotFL = shotFL;

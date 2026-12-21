@@ -146,9 +146,7 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         var size = ImGui.CalcTextSize(label) + pad * 2;
         // sits on the top edge of the scoreboard frame, in from the corner ornament; just below it if there is no room above
         float inset = 34f * scale;
-        // bottom of the button exactly on the frame's top edge; the offsets from the settings nudge it if it needs it
-        var nudge = new Vector2(_plugin.Configuration.ScreenshotButtonOffsetX, _plugin.Configuration.ScreenshotButtonOffsetY) * ImGuiHelpersScale();
-        var pos = (top - size.Y >= vp.Y ? new Vector2(right - inset - size.X, top - size.Y) : new Vector2(right - inset - size.X, bottom)) + nudge;
+        var pos = top - size.Y >= vp.Y ? new Vector2(right - inset - size.X, top - size.Y + 1) : new Vector2(right - inset - size.X, bottom - 1);
         ImGui.SetNextWindowPos(pos, ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0f);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
@@ -180,28 +178,15 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         var root = addon->RootNode;
         float rl = root->ScreenX, rt = root->ScreenY, rw = root->Width * scale, rh = root->Height * scale;
         float l = rl, t = rt, r = rl + rw, b = rt + rh; bool found = false;
-        // the outer border: the topmost visible background/border piece that spans (nearly) the whole width,
-        // looking inside the window's frame component too
-        void Scan(AtkUldManager* uld, int depth) {
-            for(int i = 0; i < uld->NodeListCount; i++) {
-                var n = uld->NodeList[i];
-                if(n == null || !n->IsVisible()) continue;
-                if((ushort)n->Type >= 1000) {
-                    var comp = ((AtkComponentNode*)n)->Component;
-                    if(comp != null && depth < 1) Scan(&comp->UldManager, depth + 1);
-                    continue;
-                }
-                if(n->Type != NodeType.NineGrid) continue;
-                float w = n->Width * scale, h = n->Height * scale;
-                if(w < rw * 0.9f || h < rh * 0.6f) continue;
-                if(!found || n->ScreenY < t) { l = n->ScreenX; t = n->ScreenY; r = n->ScreenX + w; b = n->ScreenY + h; found = true; }
-            }
+        for(int i = 0; i < addon->UldManager.NodeListCount; i++) {
+            var n = addon->UldManager.NodeList[i];
+            if(n == null || n->Type != NodeType.NineGrid || !n->IsVisible()) continue;
+            float w = n->Width * scale, h = n->Height * scale;
+            if(w < rw * 0.85f || h < rh * 0.6f) continue;
+            if(!found || n->ScreenY < t) { l = n->ScreenX; t = n->ScreenY; r = n->ScreenX + w; b = n->ScreenY + h; found = true; }
         }
-        Scan(&addon->UldManager, 0);
         return (l, t, r, b);
     }
-
-    private static float ImGuiHelpersScale() => Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
     // ---------- reading and pressing the column header ----------
 
