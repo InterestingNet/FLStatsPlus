@@ -30,6 +30,9 @@ public class Configuration : IPluginConfiguration {
     public bool ScoreboardScreenshots { get; set; } = false;
     /// <summary>Where scoreboard screenshots are saved. Empty = the export folder.</summary>
     public string? ScreenshotFolder { get; set; }
+    /// <summary>Nudges the Save Screenshot button from where it sits on the scoreboard (pixels; + = right / down).</summary>
+    public float ScreenshotButtonOffsetX { get; set; }
+    public float ScreenshotButtonOffsetY { get; set; }
     /// <summary>Show a match's scoreboard screenshot in its HTML export.</summary>
     public bool ScreenshotsInExport { get; set; } = true;
     /// <summary>Accent colour of the plugin windows as #rrggbb (null = the default blue).</summary>
