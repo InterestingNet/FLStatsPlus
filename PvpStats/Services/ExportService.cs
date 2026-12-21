@@ -121,17 +121,52 @@ internal class ExportService {
     /// <summary>The match's scoreboard screenshot for an HTML report: the picture itself (one-match reports, so it works anywhere)
     /// or a link to the file on this PC (history reports, which would get too big with every picture inside).</summary>
     private string? ShotFor(FrontlineMatch m, ShotMode mode) {
-        if(mode == ShotMode.None || !_plugin.Configuration.ScreenshotsInExport || string.IsNullOrEmpty(m.ScoreboardScreenshot)) return null;
+        if(mode == ShotMode.None || !_plugin.Configuration.ScreenshotsInExport) return null;
+        var file = !string.IsNullOrEmpty(m.ScoreboardScreenshot) && File.Exists(m.ScoreboardScreenshot) ? m.ScoreboardScreenshot : GuessShot(m);
+        if(file == null) return null;
         try {
-            var fi = new FileInfo(m.ScoreboardScreenshot);
+            var fi = new FileInfo(file);
             if(!fi.Exists || !fi.Extension.Equals(".png", StringComparison.OrdinalIgnoreCase)) return null;
             if(mode == ShotMode.Embed && fi.Length <= MaxEmbeddedShot)
                 return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(fi.FullName));
             return new Uri(fi.FullName).AbsoluteUri;
         } catch(Exception e) {
-            _plugin.Log.Warning(e, $"scoreboard screenshot not added to export: {m.ScoreboardScreenshot}");
+            _plugin.Log.Warning(e, $"scoreboard screenshot not added to export: {file}");
             return null;
         }
+    }
+
+    private List<(string Path, DateTime Utc)>? _shotList;
+    private DateTime _shotListAt;
+
+    /// <summary>
+    /// For screenshots that were never linked to a match (taken before v0.4.7, or the link got lost): the FL_scoreboard_*.png
+    /// saved closest after the match ended, within 15 minutes. The folder is listed at most every 30 seconds.
+    /// </summary>
+    private string? GuessShot(FrontlineMatch m) {
+        if(m.MatchEndTime is not { } end) return null;
+        if(_shotList == null || DateTime.UtcNow - _shotListAt > TimeSpan.FromSeconds(30)) {
+            var list = new List<(string, DateTime)>();
+            foreach(var dir in new[] { ScreenshotDirectory, ExportDirectory }.Distinct(StringComparer.OrdinalIgnoreCase)) {
+                try {
+                    foreach(var f in Directory.EnumerateFiles(dir, "FL_scoreboard_*.png"))
+                        list.Add((f, File.GetLastWriteTimeUtc(f)));
+                } catch(Exception e) {
+                    _plugin.Log.Warning(e, $"couldn't list screenshots in {dir}");
+                }
+            }
+            _shotList = list;
+            _shotListAt = DateTime.UtcNow;
+        }
+        var endUtc = end.Kind == DateTimeKind.Local ? end.ToUniversalTime() : end;
+        string? best = null;
+        var bestGap = TimeSpan.MaxValue;
+        foreach(var (path, utc) in _shotList) {
+            var gap = utc - endUtc;
+            if(gap < TimeSpan.FromSeconds(-30) || gap > TimeSpan.FromMinutes(15)) continue;
+            if(gap.Duration() < bestGap) { bestGap = gap.Duration(); best = path; }
+        }
+        return best;
     }
 
     internal List<FrontlineMatch> AllFrontlineMatches() =>
