@@ -45,6 +45,10 @@ tr.xrow>td{background:rgba(var(--acc-rgb),.06);padding:8px 10px 10px 34px!import
 .accrow{display:flex;align-items:center;gap:8px;margin-top:8px}.accrow input[type=range]{flex:1;accent-color:var(--gold)}
 .accpre{flex-wrap:nowrap;gap:4px;justify-content:space-between}.accpre button{width:20px;height:20px;border-radius:50%;border:1px solid rgba(255,255,255,.25);cursor:pointer;padding:0}
 #accHex{width:78px;background:var(--panel3);border:1px solid var(--line);color:var(--text);border-radius:3px;padding:4px 6px;font:12px monospace}
+.shotov{position:fixed;inset:0;z-index:100;background:rgba(5,7,10,.92);overflow:auto;display:flex;flex-direction:column;align-items:center;padding:52px 16px 16px}
+.shotov img{max-width:none;height:auto;cursor:zoom-out;box-shadow:0 10px 40px rgba(0,0,0,.7)}.shotov img.fit{width:auto!important;max-width:100%;max-height:calc(100vh - 70px);cursor:zoom-in}
+.shotbar{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:rgba(10,12,16,.95);border-bottom:1px solid var(--line);color:var(--dim)}
+img.shot{image-rendering:auto}
 .msub button{background:none;border:1px solid transparent;color:var(--dim);padding:5px 12px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px}
 .msub button:hover{color:var(--text);border-color:var(--line)}
 .msub button.on{color:var(--text);border-color:var(--gold);background:rgba(var(--acc-rgb),.16)}
@@ -1343,11 +1347,25 @@ function drawUptime(m){
 const MD={upWin:3,upNpc:false,tab:(()=>{try{return localStorage.getItem('flp.mtab')||'overview'}catch(e){return'overview'}})(),totals:true,pct:false,teamFirst:true,cView:'out',cSkill:null,cDir:'all',cText:'',atWin:0,atPos:0,atCd:true,atTicks:true,atKD:true,atMin:1,cast:null};
 /* scoreboard screenshot: only a PNG carried inside the report or a file:/// link written by the plugin */
 const shotSrc=m=>{const s=m.screenshot||'';return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(s)||/^file:\/\/\/[^\s'"<>`]+\.png$/i.test(s)?s:null};
+/* Shown at the picture's real pixel size (1 image pixel = 1 screen pixel, also with Windows display scaling or browser zoom),
+   so the text stays sharp instead of being stretched. */
+const crisp=img=>{if(img.naturalWidth)img.style.width=(img.naturalWidth/(window.devicePixelRatio||1))+'px'};
+addEventListener('resize',()=>document.querySelectorAll('img.shot').forEach(crisp));
+function openShot(src){
+  const ov=document.createElement('div');ov.className='shotov';
+  const img=new Image();img.className='shot';img.alt='Results scoreboard';img.onload=()=>crisp(img);img.src=src;
+  const bar=document.createElement('div');bar.className='shotbar';bar.innerHTML='<span>Actual size · click the picture to fit the screen · Esc to close</span><button class="btn">Close</button>';
+  ov.append(bar,img);document.body.appendChild(ov);document.body.style.overflow='hidden';
+  const close=()=>{ov.remove();document.body.style.overflow='';removeEventListener('keydown',key)};
+  const key=e=>{if(e.key==='Escape')close()};addEventListener('keydown',key);
+  bar.querySelector('button').onclick=close;ov.onclick=e=>{if(e.target===ov)close()};
+  img.onclick=()=>{img.classList.toggle('fit');bar.querySelector('span').textContent=img.classList.contains('fit')?'Fitted to the screen · click for actual size · Esc to close':'Actual size · click the picture to fit the screen · Esc to close'}}
 function drawShot(m){
   const host=$('#shotBody'),src=shotSrc(m);if(!host||!src)return;
-  const img=new Image();img.alt='Results scoreboard';img.style.cssText='max-width:100%;height:auto;border-radius:4px;border:1px solid var(--line);cursor:zoom-in;display:block';
+  const img=new Image();img.className='shot';img.alt='Results scoreboard';img.style.cssText='max-width:100%;height:auto;border-radius:4px;border:1px solid var(--line);cursor:zoom-in;display:block';
+  img.onload=()=>crisp(img);
   img.onerror=()=>{host.innerHTML='<div class="empty">The screenshot file isn\'t on this PC any more (it was moved, deleted, or this report was opened somewhere else). One-match exports carry the picture inside them.</div>'};
-  img.onclick=()=>{const w=window.open();if(w){w.document.title='Scoreboard';const i=w.document.createElement('img');i.src=src;i.style.maxWidth='100%';w.document.body.style.cssText='margin:0;background:#111';w.document.body.appendChild(i)}};
+  img.onclick=()=>openShot(src);
   img.src=src;host.appendChild(img)}
 function viewMatch(v){
   const m=SEL;if(!m){v.innerHTML='<div class="empty">Select a match.</div>';return}

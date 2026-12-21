@@ -137,18 +137,21 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         var addon = Window();
         _buttonShown = addon != null;
         if(addon == null) { _nextLook = Environment.TickCount64 + 250; return; }
-        var root = addon->RootNode;
         float scale = addon->Scale > 0 ? addon->Scale : 1f;
         var vp = ImGui.GetMainViewport().Pos;
-        float left = vp.X + root->ScreenX, top = vp.Y + root->ScreenY, right = left + root->Width * scale, bottom = top + root->Height * scale;
+        var (fl, ft, fr, fb) = Frame(addon, scale);
+        float left = vp.X + fl, top = vp.Y + ft, right = vp.X + fr, bottom = vp.Y + fb;
         string label = Busy ? "Saving..." : "Save Screenshot";
-        var pad = new Vector2(10, 5);
-        var size = ImGui.CalcTextSize(label) + pad * 2 + new Vector2(16, 16);
-        // above the window if there is room, otherwise just below it
-        var pos = top - size.Y - 2 >= vp.Y ? new Vector2(right - size.X, top - size.Y - 2) : new Vector2(right - size.X, bottom + 2);
+        var pad = new Vector2(10, 4);
+        var size = ImGui.CalcTextSize(label) + pad * 2;
+        // sits on the top edge of the scoreboard frame, in from the corner ornament; just below it if there is no room above
+        float inset = 34f * scale;
+        var pos = top - size.Y >= vp.Y ? new Vector2(right - inset - size.X, top - size.Y + 1) : new Vector2(right - inset - size.X, bottom - 1);
         ImGui.SetNextWindowPos(pos, ImGuiCond.Always);
         ImGui.SetNextWindowBgAlpha(0f);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, pad);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4f);
         try {
@@ -158,12 +161,31 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
                 if(ImGui.Button(label)) ArmManual();
                 ImGui.EndDisabled();
                 if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip((_plugin.Configuration.ScoreboardScreenshotSort ?? true) ? "Sorts by Damage Dealt, then saves a PNG to your export folder" : "Saves a PNG of the scoreboard to your export folder");
+                    ImGui.SetTooltip((_plugin.Configuration.ScoreboardScreenshotSort ?? true) ? "Sorts by Damage Dealt, then saves a PNG to your screenshot folder" : "Saves a PNG of the scoreboard to your screenshot folder");
             }
             ImGui.End();
         } finally {
-            ImGui.PopStyleVar(3);
+            ImGui.PopStyleVar(5);
         }
+    }
+
+    /// <summary>
+    /// The scoreboard's visible frame in screen pixels: the widest background/border piece of the window. The window's own box is
+    /// taller because of the "… are victorious!" banner on top, so placing the button against it left a gap.
+    /// Cheap (a few dozen nodes), so it's redone each frame and follows the window's opening animation.
+    /// </summary>
+    private (float L, float T, float R, float B) Frame(AtkUnitBase* addon, float scale) {
+        var root = addon->RootNode;
+        float rl = root->ScreenX, rt = root->ScreenY, rw = root->Width * scale, rh = root->Height * scale;
+        float l = rl, t = rt, r = rl + rw, b = rt + rh; bool found = false;
+        for(int i = 0; i < addon->UldManager.NodeListCount; i++) {
+            var n = addon->UldManager.NodeList[i];
+            if(n == null || n->Type != NodeType.NineGrid || !n->IsVisible()) continue;
+            float w = n->Width * scale, h = n->Height * scale;
+            if(w < rw * 0.85f || h < rh * 0.6f) continue;
+            if(!found || n->ScreenY < t) { l = n->ScreenX; t = n->ScreenY; r = n->ScreenX + w; b = n->ScreenY + h; found = true; }
+        }
+        return (l, t, r, b);
     }
 
     // ---------- reading and pressing the column header ----------

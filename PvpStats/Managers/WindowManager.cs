@@ -66,13 +66,14 @@ internal class WindowManager : IDisposable {
     private void DrawUI() {
         // keep our own windows out of the scoreboard screenshot
         if(_plugin.ScoreboardShots?.HidePluginWindows == true) return;
-        _plugin.ScoreboardShots?.DrawButton();
         if(!BuildFlavor.UseReportTheme) {
+            _plugin.ScoreboardShots?.DrawButton();
             WindowSystem.Draw();
             return;
         }
         Theme.Push();
         try {
+            _plugin.ScoreboardShots?.DrawButton(); // in your theme colour
             WindowSystem.Draw();
         } finally {
             Theme.Pop();
