@@ -26,6 +26,8 @@ public class Configuration : IPluginConfiguration {
     public bool? EnableTimelineFL { get; set; }
     public bool? EnableCombatLogFL { get; set; }
     public bool? AutoExportFLMatchHtml { get; set; }
+    /// <summary>Master switch for Frontline scoreboard screenshots (off until the player turns it on).</summary>
+    public bool ScoreboardScreenshots { get; set; } = false;
     /// <summary>Save a PNG of the Frontline results scoreboard when it opens.</summary>
     public bool? ScoreboardScreenshotFL { get; set; }
     /// <summary>Show a "Save Screenshot" button on the Frontline results window.</summary>

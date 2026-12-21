@@ -43,12 +43,18 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
 
     /// <summary>Called when the Frontline results arrive.</summary>
     internal void ArmAfterMatch() {
-        if(!(_plugin.Configuration.ScoreboardScreenshotFL ?? true)) return;
+        if(!_plugin.Configuration.ScoreboardScreenshots || !(_plugin.Configuration.ScoreboardScreenshotFL ?? false)) return;
         Arm(false, TimeSpan.FromMinutes(2));
     }
 
     /// <summary>/flpshot: take one now if the results window is open.</summary>
-    internal void ArmManual() => Arm(true, TimeSpan.FromSeconds(3));
+    internal void ArmManual() {
+        if(!_plugin.Configuration.ScoreboardScreenshots) {
+            _plugin.ChatGui.PrintError("[FLStats Plus] Scoreboard screenshots are off. Turn them on in Settings → Frontline.");
+            return;
+        }
+        Arm(true, TimeSpan.FromSeconds(3));
+    }
 
     private void Arm(bool manual, TimeSpan wait) {
         _manual = manual;
@@ -114,7 +120,7 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
     /// Called every frame from the plugin's draw; does nothing unless the results window is on screen.
     /// </summary>
     internal void DrawButton() {
-        if(!(_plugin.Configuration.ScoreboardScreenshotButton ?? true)) return;
+        if(!_plugin.Configuration.ScoreboardScreenshots || !(_plugin.Configuration.ScoreboardScreenshotButton ?? true)) return;
         var addon = Window();
         if(addon == null) return;
         var root = addon->RootNode;

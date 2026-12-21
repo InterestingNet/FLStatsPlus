@@ -702,29 +702,37 @@ internal class ConfigWindow : Window {
                 _plugin.Configuration.Save();
             });
         }
-        bool shotFL = _plugin.Configuration.ScoreboardScreenshotFL ?? true;
-        if(ImGui.Checkbox("Save a screenshot of the Frontline results scoreboard after each match", ref shotFL)) {
-            _plugin.Configuration.ScoreboardScreenshotFL = shotFL;
+        bool shots = _plugin.Configuration.ScoreboardScreenshots;
+        if(ImGui.Checkbox("Frontline scoreboard screenshots", ref shots)) {
+            _plugin.Configuration.ScoreboardScreenshots = shots;
             _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
         }
-        bool shotBtn = _plugin.Configuration.ScoreboardScreenshotButton ?? true;
-        if(ImGui.Checkbox("Show a \"Save Screenshot\" button on the Frontline results window", ref shotBtn)) {
-            _plugin.Configuration.ScoreboardScreenshotButton = shotBtn;
-            _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+        if(ImGui.IsItemHovered()) ImGui.SetTooltip("Saves a PNG of the results scoreboard, sorted by Damage Dealt, to your export folder.");
+        if(shots) {
+            ImGui.Indent();
+            bool shotBtn = _plugin.Configuration.ScoreboardScreenshotButton ?? true;
+            if(ImGui.Checkbox("Show a \"Save Screenshot\" button on the results window", ref shotBtn)) {
+                _plugin.Configuration.ScoreboardScreenshotButton = shotBtn;
+                _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+            }
+            bool shotFL = _plugin.Configuration.ScoreboardScreenshotFL ?? false;
+            if(ImGui.Checkbox("Also take one automatically after each match", ref shotFL)) {
+                _plugin.Configuration.ScoreboardScreenshotFL = shotFL;
+                _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+            }
+            bool shotSort = _plugin.Configuration.ScoreboardScreenshotSort ?? true;
+            if(ImGui.Checkbox("Sort by Damage Dealt first", ref shotSort)) {
+                _plugin.Configuration.ScoreboardScreenshotSort = shotSort;
+                _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+            }
+            bool shotCrop = _plugin.Configuration.ScoreboardScreenshotCrop ?? true;
+            if(ImGui.Checkbox("Only the scoreboard window (off = whole game screen)", ref shotCrop)) {
+                _plugin.Configuration.ScoreboardScreenshotCrop = shotCrop;
+                _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+            }
+            ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png in the export folder. You can also type {BuildFlavor.CommandPrefix}shot while the results are open.");
+            ImGui.Unindent();
         }
-        ImGui.Indent();
-        bool shotSort = _plugin.Configuration.ScoreboardScreenshotSort ?? true;
-        if(ImGui.Checkbox("Sort by Damage Dealt first", ref shotSort)) {
-            _plugin.Configuration.ScoreboardScreenshotSort = shotSort;
-            _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
-        }
-        bool shotCrop = _plugin.Configuration.ScoreboardScreenshotCrop ?? true;
-        if(ImGui.Checkbox("Only the scoreboard window (off = whole game screen)", ref shotCrop)) {
-            _plugin.Configuration.ScoreboardScreenshotCrop = shotCrop;
-            _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
-        }
-        ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png in the export folder. Or press the button on the results window, or type {BuildFlavor.CommandPrefix}shot while it is open.");
-        ImGui.Unindent();
         bool enableCombatLogRW = _plugin.Configuration.EnableCombatLogRW ?? true;
         if(ImGui.Checkbox("Rival Wings Personal Combat Log (requires timeline tracking)", ref enableCombatLogRW)) {
             _plugin.Configuration.EnableCombatLogRW = enableCombatLogRW;
