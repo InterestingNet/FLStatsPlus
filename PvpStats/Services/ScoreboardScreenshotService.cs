@@ -154,6 +154,10 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, pad);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4f);
+        // thin white outline so the button stands out against the scoreboard frame
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 1f);
+        ImGui.PushStyleColor(ImGuiCol.Border, new Vector4(1f, 1f, 1f, 0.9f));
+        ImGui.PushStyleColor(ImGuiCol.BorderShadow, new Vector4(0f, 0f, 0f, 0.5f));
         try {
             if(ImGui.Begin("##flpScoreboardShot", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
                 | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove)) {
@@ -165,7 +169,8 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
             }
             ImGui.End();
         } finally {
-            ImGui.PopStyleVar(5);
+            ImGui.PopStyleColor(2);
+            ImGui.PopStyleVar(6);
         }
     }
 
