@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 namespace PvpStats.Services;
 
@@ -160,7 +159,7 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         AtkEvent* pick = null;
         for(var e = ((AtkResNode*)button)->AtkEventManager.Event; e != null; e = e->NextEvent) {
             if(e->State.EventType == AtkEventType.ButtonClick) { pick = e; break; }
-            pick ??= e;
+            if(pick == null) pick = e;
         }
         if(pick == null) return false;
         var listener = pick->Listener != null ? pick->Listener : (AtkEventListener*)addon;
@@ -182,7 +181,7 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         bool crop = _plugin.Configuration.ScoreboardScreenshotCrop ?? true;
         string dir = _plugin.Exporter.ExportDirectory;
         bool manual = _manual;
-        Task.Run(() => {
+        System.Threading.Tasks.Task.Run(() => {
             try {
                 var shot = Capture(hwnd, crop ? (x, y, w, h) : null);
                 if(shot == null) {
