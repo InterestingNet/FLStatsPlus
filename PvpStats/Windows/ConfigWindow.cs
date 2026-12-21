@@ -113,6 +113,8 @@ internal class ConfigWindow : Window {
             _plugin.DataQueue.QueueDataOperation(_plugin.Configuration.Save);
         }
         ImGui.Separator();
+        DrawAccentSettings();
+        ImGui.Separator();
 
         ImGui.TextColored(_plugin.Configuration.Colors.Header, "Tracker Window");
 
@@ -234,6 +236,47 @@ internal class ConfigWindow : Window {
         ImGui.Separator();
         ImGui.TextColored(_plugin.Configuration.Colors.Header, "Colors");
         DrawColorSettings();
+    }
+
+    private static readonly (string Name, uint Rgb)[] AccentPresets = [
+        ("Blue", 0x4F8FD9), ("Teal", 0x3FB5B0), ("Green", 0x4FB87A), ("Gold", 0xD9A84F),
+        ("Orange", 0xE2774A), ("Red", 0xD9534F), ("Pink", 0xD96AA7), ("Purple", 0x8F6AD9),
+    ];
+
+    private void SaveAccent(Vector3 acc) {
+        _plugin.Configuration.UiAccentColor = Theme.ToHex(acc);
+        _plugin.ApplyAccent();
+        _plugin.DataQueue.QueueDataOperation(_plugin.Configuration.Save);
+    }
+
+    private void DrawAccentSettings() {
+        ImGui.TextColored(_plugin.Configuration.Colors.Header, "Theme Colour");
+        var acc = Theme.CurrentAccent;
+        // live preview while dragging, saved when you let go
+        if(ImGui.ColorEdit3("Accent colour##flpAccent", ref acc, ImGuiColorEditFlags.DisplayHex | ImGuiColorEditFlags.NoAlpha)) {
+            Theme.SetAccent(acc);
+        }
+        if(ImGui.IsItemDeactivatedAfterEdit()) SaveAccent(Theme.CurrentAccent);
+        ImGui.SameLine();
+        if(ImGui.Button("Reset##flpAccentReset")) {
+            _plugin.Configuration.UiAccentColor = null;
+            _plugin.ApplyAccent();
+            _plugin.DataQueue.QueueDataOperation(_plugin.Configuration.Save);
+        }
+        ImGui.TextDisabled("Presets:");
+        foreach(var (name, rgb) in AccentPresets) {
+            ImGui.SameLine();
+            var c = new Vector3(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f);
+            if(ImGui.ColorButton($"{name}##flpPreset{name}", new Vector4(c, 1f), ImGuiColorEditFlags.NoTooltip, new Vector2(20, 20))) SaveAccent(c);
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip(name);
+        }
+        bool exportToo = _plugin.Configuration.ExportUsesUiColor;
+        if(ImGui.Checkbox("Use this colour in HTML exports too", ref exportToo)) {
+            _plugin.Configuration.ExportUsesUiColor = exportToo;
+            _plugin.ApplyAccent();
+            _plugin.DataQueue.QueueDataOperation(_plugin.Configuration.Save);
+        }
+        ImGuiHelper.HelpMarker("New exports open in this colour. Anyone viewing a report can still change it with the colour picker at the top of the report.");
     }
 
     private void DrawColorSettings() {

@@ -7,14 +7,14 @@
 <style>
 :root{
   --bg:#0c0e13;--panel:rgba(21,23,31,.94);--panel2:rgba(33,36,47,.92);--panel3:#14161d;
-  --gold:#4f8fd9;--gold2:#a9cdf5;--line:#2a3446;--line2:rgba(42,52,70,.55);--text:#e4e9f1;--dim:#8d97a8;--tick:#6fd3e8;
+  --gold:#4f8fd9;--gold2:#a9cdf5;--acc-rgb:79,143,217;--glow:#16223a;--line:#2a3446;--line2:rgba(42,52,70,.55);--text:#e4e9f1;--dim:#8d97a8;--tick:#6fd3e8;
   --Maelstrom:#d0453f;--Adders:#d9b53c;--Flames:#4b8fd6;--Falcons:#4b8fd6;--Ravens:#d0453f;
   --dmg:#e2774a;--heal:#6fcf7e;--crit:#f0c54a;--dh:#b49cf0;--bad:#c85a5a;--good:#5fb87a;
 }
 *{box-sizing:border-box}
 html,body{margin:0}
 html{background:var(--bg)}
-body{background:radial-gradient(ellipse at top,#16223a 0%,var(--bg) 62%) fixed;color:var(--text);font:13.5px/1.45 "Segoe UI",system-ui,sans-serif;min-height:100vh}
+body{background:radial-gradient(ellipse at top,var(--glow) 0%,var(--bg) 62%) fixed;color:var(--text);font:13.5px/1.45 "Segoe UI",system-ui,sans-serif;min-height:100vh}
 .wrap{max-width:1320px;margin:0 auto;padding:18px 14px 70px}
 h1,h2,h3{font-family:"Trajan Pro","Cinzel",Georgia,serif;letter-spacing:.05em;margin:0;font-weight:600}
 a{color:var(--gold2)}
@@ -25,19 +25,21 @@ nav{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px sol
 nav button{background:none;border:1px solid var(--line);color:var(--dim);padding:6px 14px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px;letter-spacing:.04em}
 nav button.on{color:#08111f;background:linear-gradient(180deg,var(--gold2),var(--gold));border-color:var(--gold)}
 nav button:hover:not(.on){border-color:var(--gold);color:var(--text)}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:inset 0 0 0 1px rgba(79,143,217,.10),0 6px 22px rgba(0,0,0,.4);margin-bottom:14px}
-.panel>header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(79,143,217,.13),rgba(79,143,217,0))}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb),.10),0 6px 22px rgba(0,0,0,.4);margin-bottom:14px}
+.panel>header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(var(--acc-rgb),.13),rgba(var(--acc-rgb),0))}
 .panel>header h2{font-size:14px;color:var(--gold2)}
 .panel .body{padding:12px 14px}
 .msub{position:sticky;top:0;z-index:20;display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding:8px 10px;margin:0 0 12px;
   background:rgba(13,19,30,.96);backdrop-filter:blur(4px);border:1px solid var(--line);border-radius:4px}
-.xcar{background:none;border:1px solid var(--line);color:var(--gold2,#9cc3f0);width:18px;height:18px;line-height:14px;padding:0;margin-right:6px;border-radius:3px;cursor:pointer;font-size:10px;vertical-align:middle;display:inline-block}
+.xcar{background:none;border:1px solid var(--line);color:var(--gold2);width:18px;height:18px;line-height:14px;padding:0;margin-right:6px;border-radius:3px;cursor:pointer;font-size:10px;vertical-align:middle;display:inline-block}
 .xcar.xnone{border-color:transparent;cursor:default}.xcar:hover{border-color:var(--gold)}
-tr.xrow>td{background:rgba(79,143,217,.06);padding:8px 10px 10px 34px!important;text-align:left}
+tr.xrow>td{background:rgba(var(--acc-rgb),.06);padding:8px 10px 10px 34px!important;text-align:left}
 .xtbl{width:auto;min-width:60%;font-size:12px}.xtbl th,.xtbl td{padding:3px 10px}
+.accpick{display:inline-flex;align-items:center;gap:6px}.accpick input{width:22px;height:18px;padding:0;border:1px solid var(--line);border-radius:3px;background:none;cursor:pointer}
+.accpick input::-webkit-color-swatch-wrapper{padding:0}.accpick input::-webkit-color-swatch{border:none;border-radius:2px}
 .msub button{background:none;border:1px solid transparent;color:var(--dim);padding:5px 12px;border-radius:3px;cursor:pointer;font:inherit;font-size:12.5px}
 .msub button:hover{color:var(--text);border-color:var(--line)}
-.msub button.on{color:var(--text);border-color:var(--gold);background:rgba(79,143,217,.16)}
+.msub button.on{color:var(--text);border-color:var(--gold);background:rgba(var(--acc-rgb),.16)}
 .msub .cnt{color:var(--dim);font-size:11px;margin-left:4px}
 .mhide{display:none!important}
 .ptoggle{background:none;border:0;color:var(--gold2);cursor:pointer;font-size:11px;width:18px;padding:0;margin-right:6px;line-height:1;transition:transform .15s;display:inline-block}
@@ -62,8 +64,8 @@ th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--di
 .scroll th{position:sticky;top:0;z-index:1}
 th.l,td.l{text-align:left}
 td{padding:5px 7px;text-align:right;border-bottom:1px solid var(--line2);white-space:nowrap}
-tr.click{cursor:pointer}tr.click:hover td{background:rgba(79,143,217,.07)}
-tr.sel td{background:rgba(79,143,217,.15)}
+tr.click{cursor:pointer}tr.click:hover td{background:rgba(var(--acc-rgb),.07)}
+tr.sel td{background:rgba(var(--acc-rgb),.15)}
 tr.you td{box-shadow:inset 0 0 0 9999px rgba(169,205,245,.10);font-weight:600}
 tr.teamrow td{font-weight:600;border-top:1px solid var(--line)}
 .bar{position:relative;height:6px;background:rgba(255,255,255,.06);border-radius:3px;min-width:70px;display:inline-block;width:90px;vertical-align:middle;margin-left:6px}
@@ -104,6 +106,8 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       <button class="btn" id="btnJson" title="Download the filtered matches as JSON">Download JSON</button>
       <button class="btn" id="btnCsv" title="Download the filtered scoreboards (all players) as CSV">Download CSV</button>
       <button class="btn" id="btnCombatCsv" title="Download every hit from your combat logs in the filtered matches as CSV">Download combat log CSV</button>
+      <label class="btn accpick" title="Change the report's accent colour (remembered in this browser)">Colour <input type="color" id="accentPick"></label>
+      <button class="btn" id="accentReset" title="Back to the colour this report was exported with">↺</button>
       <label class="btn" title="Combine another FLStats Plus export (e.g. another character) into this view">Merge export…<input type="file" id="mergeFile" accept=".html,.json" hidden></label>
     </div>
   </div>
@@ -137,6 +141,20 @@ function cleanData(o){
 const R=cleanData(loadReport());
 /* One template, two games: Frontline ("fl", default) and Rival Wings ("rw"). */
 const RW=R.game==='rw';
+/* Accent colour: the report opens in the colour it was exported with (R.accent) unless this browser picked another. */
+const ACC_DEFAULT=/^#[0-9a-f]{6}$/i.test(R.accent||'')?R.accent.toLowerCase():'#4f8fd9';
+function applyAccent(hex){
+  if(!/^#[0-9a-f]{6}$/i.test(hex))hex=ACC_DEFAULT;
+  const n=parseInt(hex.slice(1),16),c=[n>>16&255,n>>8&255,n&255],mix=(a,b,t)=>a.map((v,i)=>Math.round(v+(b[i]-v)*t));
+  const h=x=>'#'+x.map(v=>v.toString(16).padStart(2,'0')).join(''),st=document.documentElement.style;
+  st.setProperty('--gold',hex);st.setProperty('--gold2',h(mix(c,[255,255,255],.55)));st.setProperty('--acc-rgb',c.join(','));
+  st.setProperty('--glow',h(mix([12,14,19],c,.16)));st.setProperty('--line',h(mix([20,22,29],c,.16)));
+  const pk=document.getElementById('accentPick');if(pk)pk.value=hex;return hex}
+let ACCENT=(()=>{try{return localStorage.getItem('flp.accent')||ACC_DEFAULT}catch(e){return ACC_DEFAULT}})();
+ACCENT=applyAccent(ACCENT);
+document.getElementById('accentPick').oninput=e=>{ACCENT=applyAccent(e.target.value)};
+document.getElementById('accentPick').onchange=e=>{ACCENT=applyAccent(e.target.value);try{localStorage.setItem('flp.accent',ACCENT)}catch(_){}};
+document.getElementById('accentReset').onclick=()=>{ACCENT=applyAccent(ACC_DEFAULT);try{localStorage.removeItem('flp.accent')}catch(_){}};
 const GAME=RW?'Rival Wings':'Frontline',PFX=RW?'RW':'FL';
 const TEAMS=RW?["Falcons","Ravens"]:["Maelstrom","Adders","Flames"];
 const ALLI=RW?["A","B","C","D","E","F"]:["A","B","C"];
@@ -1601,7 +1619,7 @@ function drawAbilityTimeline(m,casts,deaths){
   // ── track: battle high ──
   if(m.battleHigh&&m.battleHigh.length){const TH=56,top=y,ymax=Math.max(110,...m.battleHigh.map(p=>p[1]));const Y=v=>top+TH-v/ymax*(TH-4);
     g+=`<rect x="0" y="${top}" width="${W}" height="${TH}" fill="rgba(255,255,255,.015)"/>`+label('Battle High',top+16,'your BH points');
-    [20,40,60,80,100].forEach((b,k)=>g+=`<line x1="${LW}" x2="${W-8}" y1="${Y(b)}" y2="${Y(b)}" stroke="rgba(79,143,217,${.10+k*.05})" stroke-dasharray="${k===4?'':'2 3'}"/>`);
+    [20,40,60,80,100].forEach((b,k)=>g+=`<line x1="${LW}" x2="${W-8}" y1="${Y(b)}" y2="${Y(b)}" stroke="rgba(var(--acc-rgb),${.10+k*.05})" stroke-dasharray="${k===4?'':'2 3'}"/>`);
     g+=`<text x="${LW-4}" y="${Y(100)+3}" text-anchor="end">V</text><text x="${LW-4}" y="${Y(20)+3}" text-anchor="end">I</text>`;
     const pts=[[w0,valAt(m.battleHigh,w0)],...m.battleHigh.filter(p=>p[0]>w0&&p[0]<=w1)];let d=`M${X(pts[0][0])},${Y(pts[0][1])}`;
     for(let k=1;k<pts.length;k++)d+=`H${X(pts[k][0])}V${Y(pts[k][1])}`;d+=`H${X(w1)}`;
@@ -1766,7 +1784,7 @@ function accountedFor(m,c,casts){
   parts.push(`your <b>#${rank}</b> biggest of ${casts.length} casts`);
   const hp=c.hits.filter(h=>h.maxHp);if(hp.length)parts.push(`removed <b>${pct(sum(hp,h=>h.dmg+(h.tickDmg||0))/sum(hp,h=>h.maxHp),0)}</b> of the hit players' combined max HP`);
   if(c.kills)parts.push(`<b>${c.kills}</b> kill${c.kills>1?'s':''}`);
-  return `<div style="margin:0 0 8px;padding:6px 9px;border-left:3px solid var(--gold);background:rgba(79,143,217,.08)"><span class="dim">Accounted for:</span> ${parts.join(' · ')}</div>`;
+  return `<div style="margin:0 0 8px;padding:6px 9px;border-left:3px solid var(--gold);background:rgba(var(--acc-rgb),.08)"><span class="dim">Accounted for:</span> ${parts.join(' · ')}</div>`;
 }
 function combatCsv(m){
   const h=["t_s","direction","kind","skill","other","other_job","other_team","damage","shield","heal","mp_drain","crit","direct_hit","blocked","parried","missed","invulnerable","killing_blow","pet"];

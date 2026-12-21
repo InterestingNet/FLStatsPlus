@@ -848,8 +848,13 @@ internal class ExportService {
         public string Mode { get; set; } = "history";
         /// <summary>"fl" = Frontline, "rw" = Rival Wings</summary>
         public string Game { get; set; } = "fl";
+        /// <summary>accent colour the report opens with (#rrggbb), null = the default blue; viewers can change it in the report</summary>
+        public string? Accent { get; set; } = ReportAccent;
         public List<MatchDto> Matches { get; set; } = [];
     }
+
+    /// <summary>Set from the settings: the accent colour new exports are written with.</summary>
+    internal static string? ReportAccent { get; set; }
 
     internal class MatchDto {
         public string Id { get; set; } = "";

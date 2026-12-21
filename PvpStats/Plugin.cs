@@ -2,6 +2,7 @@ using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility.Signatures;
+using PvpStats.Helpers;
 using PvpStats.Managers;
 using PvpStats.Managers.Game;
 using PvpStats.Managers.Stats;
@@ -127,6 +128,7 @@ public sealed class Plugin : IDisposable {
                 Log.Error(e, "Error in configuration setup.");
             }
             Configuration.Initialize(this);
+            ApplyAccent();
 
             DataQueue = new();
             Ipc = new(this);
@@ -233,6 +235,13 @@ public sealed class Plugin : IDisposable {
         GameState?.Dispose();
 
         Configuration?.Save();
+    }
+
+    /// <summary>Applies the accent colour from the settings to the plugin windows and to new exports.</summary>
+    internal void ApplyAccent() {
+        var acc = Theme.FromHex(Configuration.UiAccentColor) ?? Theme.DefaultAccent;
+        Theme.SetAccent(acc);
+        ExportService.ReportAccent = Configuration.ExportUsesUiColor && Configuration.UiAccentColor != null ? Theme.ToHex(acc) : null;
     }
 
     private void OnSplashCommand(string command, string args) {

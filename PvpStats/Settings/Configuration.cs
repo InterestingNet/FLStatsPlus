@@ -28,6 +28,10 @@ public class Configuration : IPluginConfiguration {
     public bool? AutoExportFLMatchHtml { get; set; }
     /// <summary>Master switch for Frontline scoreboard screenshots (off until the player turns it on).</summary>
     public bool ScoreboardScreenshots { get; set; } = false;
+    /// <summary>Accent colour of the plugin windows as #rrggbb (null = the default blue).</summary>
+    public string? UiAccentColor { get; set; }
+    /// <summary>Exports open in the same accent colour as the plugin windows.</summary>
+    public bool ExportUsesUiColor { get; set; } = true;
     /// <summary>Save a PNG of the Frontline results scoreboard when it opens.</summary>
     public bool? ScoreboardScreenshotFL { get; set; }
     /// <summary>Show a "Save Screenshot" button on the Frontline results window.</summary>

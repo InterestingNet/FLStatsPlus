@@ -14,67 +14,97 @@ namespace PvpStats.Helpers;
 internal static class Theme {
     private static Vector4 Hex(uint rgb, float a = 1f) => new(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, a);
 
-    // report palette
+    // report palette; the blue parts are worked out from one accent colour so players can pick their own
+    internal static readonly Vector3 DefaultAccent = new(0x4F / 255f, 0x8F / 255f, 0xD9 / 255f);
+    internal static Vector3 CurrentAccent { get; private set; } = DefaultAccent;
     private static readonly Vector4 Bg = Hex(0x15171F, 0.96f);
     private static readonly Vector4 Panel = Hex(0x14161D);
-    private static readonly Vector4 Line = Hex(0x2A3446);
-    private static readonly Vector4 Accent = Hex(0x4F8FD9);
-    private static readonly Vector4 Accent2 = Hex(0xA9CDF5);
     private static readonly Vector4 Text = Hex(0xE4E9F1);
     private static readonly Vector4 Dim = Hex(0x8D97A8);
+    private static readonly Vector3 Dark = new(0x14 / 255f, 0x16 / 255f, 0x1D / 255f);
 
-    private static readonly (string[] Names, Vector4 Color)[] ColorSpec = [
+    /// <summary>accent mixed into the dark background: t = 0 → background, 1 → accent</summary>
+    private static Vector4 Tint(Vector3 accent, float t, float a = 1f) { var c = Vector3.Lerp(Dark, accent, t); return new(c, a); }
+    private static Vector4 Light(Vector3 accent) => new(Vector3.Lerp(accent, Vector3.One, 0.55f), 1f);
+
+    private static (string[] Names, Vector4 Color)[] BuildSpec(Vector3 acc) {
+        var accent = new Vector4(acc, 1f);
+        var accent2 = Light(acc);
+        var line = Tint(acc, 0.16f);
+        return [
         (["Text"], Text),
         (["TextDisabled"], Dim),
         (["WindowBg"], Bg),
         (["ChildBg"], new Vector4(0, 0, 0, 0)),
         (["PopupBg"], Hex(0x0E1118, 0.98f)),
-        (["Border"], Line),
+        (["Border"], line),
         (["FrameBg"], Panel),
-        (["FrameBgHovered"], Hex(0x1C2638)),
-        (["FrameBgActive"], Hex(0x24324A)),
+        (["FrameBgHovered"], Tint(acc, 0.12f)),
+        (["FrameBgActive"], Tint(acc, 0.22f)),
         (["TitleBg"], Hex(0x0F131B)),
-        (["TitleBgActive"], Hex(0x1A2B4A)),
+        (["TitleBgActive"], Tint(acc, 0.24f)),
         (["TitleBgCollapsed"], Hex(0x0F131B, 0.8f)),
         (["MenuBarBg"], Hex(0x11151D)),
         (["ScrollbarBg"], Hex(0x0F1117)),
-        (["ScrollbarGrab"], Hex(0x2A3446)),
-        (["ScrollbarGrabHovered"], Hex(0x3B5478)),
-        (["ScrollbarGrabActive"], Accent),
-        (["CheckMark"], Accent2),
-        (["SliderGrab"], Accent),
-        (["SliderGrabActive"], Accent2),
-        (["Button"], Hex(0x1D2A40)),
-        (["ButtonHovered"], Hex(0x2D4A75)),
-        (["ButtonActive"], Accent),
-        (["Header"], Hex(0x223553, 0.85f)),
-        (["HeaderHovered"], Hex(0x2D4A75, 0.9f)),
-        (["HeaderActive"], Accent),
-        (["Separator"], Line),
-        (["SeparatorHovered"], Hex(0x3B5478)),
-        (["SeparatorActive"], Accent),
-        (["ResizeGrip"], Hex(0x4F8FD9, 0.25f)),
-        (["ResizeGripHovered"], Hex(0x4F8FD9, 0.6f)),
-        (["ResizeGripActive"], Accent),
-        (["Tab"], Hex(0x18202E)),
-        (["TabHovered"], Hex(0x2D4A75)),
-        (["TabSelected", "TabActive"], Accent),
-        (["TabSelectedOverline"], Accent2),
-        (["TabDimmed", "TabUnfocused"], Hex(0x141A25)),
-        (["TabDimmedSelected", "TabUnfocusedActive"], Hex(0x2D4A75)),
-        (["PlotLines"], Accent),
-        (["PlotLinesHovered"], Accent2),
-        (["PlotHistogram"], Accent),
-        (["PlotHistogramHovered"], Accent2),
-        (["TableHeaderBg"], Hex(0x1A2232)),
-        (["TableBorderStrong"], Line),
-        (["TableBorderLight"], Hex(0x1F2737)),
+        (["ScrollbarGrab"], line),
+        (["ScrollbarGrabHovered"], Tint(acc, 0.4f)),
+        (["ScrollbarGrabActive"], accent),
+        (["CheckMark"], accent2),
+        (["SliderGrab"], accent),
+        (["SliderGrabActive"], accent2),
+        (["Button"], Tint(acc, 0.18f)),
+        (["ButtonHovered"], Tint(acc, 0.45f)),
+        (["ButtonActive"], accent),
+        (["Header"], Tint(acc, 0.28f, 0.85f)),
+        (["HeaderHovered"], Tint(acc, 0.45f, 0.9f)),
+        (["HeaderActive"], accent),
+        (["Separator"], line),
+        (["SeparatorHovered"], Tint(acc, 0.4f)),
+        (["SeparatorActive"], accent),
+        (["ResizeGrip"], new Vector4(acc, 0.25f)),
+        (["ResizeGripHovered"], new Vector4(acc, 0.6f)),
+        (["ResizeGripActive"], accent),
+        (["Tab"], Tint(acc, 0.08f)),
+        (["TabHovered"], Tint(acc, 0.45f)),
+        (["TabSelected", "TabActive"], accent),
+        (["TabSelectedOverline"], accent2),
+        (["TabDimmed", "TabUnfocused"], Tint(acc, 0.04f)),
+        (["TabDimmedSelected", "TabUnfocusedActive"], Tint(acc, 0.45f)),
+        (["PlotLines"], accent),
+        (["PlotLinesHovered"], accent2),
+        (["PlotHistogram"], accent),
+        (["PlotHistogramHovered"], accent2),
+        (["TableHeaderBg"], Tint(acc, 0.08f)),
+        (["TableBorderStrong"], line),
+        (["TableBorderLight"], Tint(acc, 0.08f)),
         (["TableRowBg"], new Vector4(0, 0, 0, 0)),
         (["TableRowBgAlt"], new Vector4(1, 1, 1, 0.025f)),
-        (["TextSelectedBg"], Hex(0x4F8FD9, 0.35f)),
-        (["DragDropTarget"], Accent2),
-        (["NavCursor", "NavHighlight"], Accent),
-    ];
+        (["TextSelectedBg"], new Vector4(acc, 0.35f)),
+        (["DragDropTarget"], accent2),
+        (["NavCursor", "NavHighlight"], accent),
+        ];
+    }
+
+    /// <summary>Use a new accent colour for every plugin window (takes effect on the next frame).</summary>
+    public static void SetAccent(Vector3 accent) {
+        CurrentAccent = accent;
+        Colors.Clear();
+        foreach(var (names, color) in BuildSpec(accent)) {
+            foreach(var name in names) {
+                if(Enum.TryParse<ImGuiCol>(name, out var col)) {
+                    Colors.Add((col, color));
+                    break;
+                }
+            }
+        }
+    }
+
+    internal static string ToHex(Vector3 c) => $"#{(int)Math.Round(c.X * 255):x2}{(int)Math.Round(c.Y * 255):x2}{(int)Math.Round(c.Z * 255):x2}";
+    internal static Vector3? FromHex(string? hex) {
+        if(string.IsNullOrEmpty(hex) || hex.Length != 7 || hex[0] != '#') return null;
+        if(!uint.TryParse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var v)) return null;
+        return new(((v >> 16) & 0xFF) / 255f, ((v >> 8) & 0xFF) / 255f, (v & 0xFF) / 255f);
+    }
 
     private static readonly (string Name, float Value)[] VarSpec = [
         ("WindowRounding", 6f), ("ChildRounding", 4f), ("FrameRounding", 3f), ("PopupRounding", 4f),
@@ -86,14 +116,7 @@ internal static class Theme {
     private static int _pushedColors, _pushedVars;
 
     static Theme() {
-        foreach(var (names, color) in ColorSpec) {
-            foreach(var name in names) {
-                if(Enum.TryParse<ImGuiCol>(name, out var col)) {
-                    Colors.Add((col, color));
-                    break;
-                }
-            }
-        }
+        SetAccent(DefaultAccent);
         foreach(var (name, value) in VarSpec) {
             if(Enum.TryParse<ImGuiStyleVar>(name, out var v)) {
                 Vars.Add((v, value));
