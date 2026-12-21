@@ -249,17 +249,69 @@ internal class ConfigWindow : Window {
         _plugin.DataQueue.QueueDataOperation(_plugin.Configuration.Save);
     }
 
+    private float _wheelValue = -1f;
+    private float _wheelHue, _wheelSat;
+
+    private static Vector3 HsvToRgb(float h, float s, float v) {
+        float r, g, b;
+        ImGui.ColorConvertHSVtoRGB(h, s, v, out r, out g, out b);
+        return new(r, g, b);
+    }
+
+    /// <summary>Disc colour wheel with a draggable dropper and a brightness slider. Returns true while the colour changes.</summary>
+    private bool DrawAccentWheel(ref Vector3 color) {
+        float scale = ImGuiHelpers.GlobalScale, radius = 90f * scale;
+        ImGui.ColorConvertRGBtoHSV(color.X, color.Y, color.Z, out var h, out var s, out var v);
+        if(_wheelValue < 0f || !ImGui.IsMouseDown(ImGuiMouseButton.Left)) { _wheelHue = h; _wheelSat = s; _wheelValue = v; }
+        var origin = ImGui.GetCursorScreenPos();
+        var center = origin + new Vector2(radius, radius);
+        var draw = ImGui.GetWindowDrawList();
+        // the disc: rings × slices of flat-coloured quads
+        const int slices = 90, rings = 14;
+        for(int ri = 0; ri < rings; ri++) {
+            float r0 = radius * ri / rings, r1 = radius * (ri + 1) / rings;
+            float sat = (ri + 0.5f) / rings;
+            for(int si = 0; si < slices; si++) {
+                float a0 = MathF.Tau * si / slices, a1 = MathF.Tau * (si + 1) / slices + 0.004f;
+                var c = HsvToRgb((si + 0.5f) / slices, sat, _wheelValue);
+                uint col = ImGui.GetColorU32(new Vector4(c, 1f));
+                var d0 = new Vector2(MathF.Cos(a0), MathF.Sin(a0)); var d1 = new Vector2(MathF.Cos(a1), MathF.Sin(a1));
+                draw.AddQuadFilled(center + d0 * r0, center + d0 * r1, center + d1 * r1, center + d1 * r0, col);
+            }
+        }
+        draw.AddCircle(center, radius, ImGui.GetColorU32(new Vector4(0, 0, 0, 0.6f)), 96, 1.5f);
+        ImGui.InvisibleButton("##flpWheel", new Vector2(radius * 2, radius * 2));
+        bool changed = false;
+        if(ImGui.IsItemActive()) {
+            var d = ImGui.GetIO().MousePos - center;
+            float ang = MathF.Atan2(d.Y, d.X); if(ang < 0) ang += MathF.Tau;
+            _wheelHue = ang / MathF.Tau; _wheelSat = Math.Clamp(d.Length() / radius, 0f, 1f);
+            color = HsvToRgb(_wheelHue, _wheelSat, _wheelValue); changed = true;
+        }
+        if(ImGui.IsItemDeactivated()) SaveAccent(Theme.CurrentAccent);
+        // the dropper
+        var at = center + new Vector2(MathF.Cos(_wheelHue * MathF.Tau), MathF.Sin(_wheelHue * MathF.Tau)) * (_wheelSat * radius);
+        float kr = 8f * scale;
+        draw.AddCircleFilled(at, kr, ImGui.GetColorU32(new Vector4(HsvToRgb(_wheelHue, _wheelSat, _wheelValue), 1f)), 24);
+        draw.AddCircle(at, kr + 1f, ImGui.GetColorU32(new Vector4(0, 0, 0, 0.7f)), 24, 1f);
+        draw.AddCircle(at, kr, 0xFFFFFFFF, 24, 2f * scale);
+        draw.AddLine(at + new Vector2(0, kr), at + new Vector2(0, kr + 6f * scale), 0xFFFFFFFF, 2f * scale);
+        // brightness
+        ImGui.SetNextItemWidth(radius * 2);
+        float pct = _wheelValue * 100f;
+        if(ImGui.SliderFloat("Brightness##flpWheelV", ref pct, 25f, 100f, "%.0f%%")) {
+            _wheelValue = pct / 100f; color = HsvToRgb(_wheelHue, _wheelSat, _wheelValue); changed = true;
+        }
+        if(ImGui.IsItemDeactivatedAfterEdit()) SaveAccent(Theme.CurrentAccent);
+        return changed;
+    }
+
     private void DrawAccentSettings() {
         ImGui.TextColored(_plugin.Configuration.Colors.Header, "Theme Colour");
         var acc = Theme.CurrentAccent;
-        // colour wheel: drag the ring for the colour and the triangle for how light/strong it is;
-        // the windows recolour live while dragging and the choice is saved when you let go
-        ImGui.SetNextItemWidth(Math.Min(220f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X));
-        if(ImGui.ColorPicker3("##flpAccentWheel", ref acc, ImGuiColorEditFlags.PickerHueWheel | ImGuiColorEditFlags.NoAlpha
-            | ImGuiColorEditFlags.NoSidePreview | ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel)) {
-            Theme.SetAccent(acc);
-        }
-        if(ImGui.IsItemDeactivatedAfterEdit()) SaveAccent(Theme.CurrentAccent);
+        // colour wheel like the one in the reports: drag the dropper (angle = colour, distance from the middle = strength),
+        // slider = brightness; windows recolour live and the choice is saved when you let go
+        if(DrawAccentWheel(ref acc)) Theme.SetAccent(acc);
         ImGui.SetNextItemWidth(160f * ImGuiHelpers.GlobalScale);
         if(ImGui.ColorEdit3("Accent colour##flpAccent", ref acc, ImGuiColorEditFlags.DisplayHex | ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.NoPicker)) {
             Theme.SetAccent(acc);
