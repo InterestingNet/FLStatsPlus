@@ -17,6 +17,11 @@ on:
         description: "Version to publish as a release, e.g. 0.1.0 (leave empty to just build)"
         required: false
         default: ""
+      testing:
+        description: "Testing build only: a pre-release that only players who opt in to testing versions get"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -95,14 +100,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ steps.tag.outputs.tag }}" out/latest.zip --target "${{ github.sha }}" \
-            --title "FLStats Plus ${{ steps.tag.outputs.tag }}" --generate-notes
+          if [ "${{ inputs.testing }}" = "true" ]; then
+            gh release create "${{ steps.tag.outputs.tag }}" out/latest.zip --target "${{ github.sha }}" \
+              --title "FLStats Plus ${{ steps.tag.outputs.tag }} (testing)" --generate-notes --prerelease
+          else
+            gh release create "${{ steps.tag.outputs.tag }}" out/latest.zip --target "${{ github.sha }}" \
+              --title "FLStats Plus ${{ steps.tag.outputs.tag }}" --generate-notes
+          fi
 
       - name: Update repo.json (Dalamud custom repository)
         env:
           VERSION: ${{ needs.build.outputs.version }}
           TAG: ${{ steps.tag.outputs.tag }}
           REPO: ${{ github.repository }}
+          TESTING: ${{ inputs.testing && '1' || '' }}
         run: |
           python3 tools/make_repo_json.py PvpStats/FLStatsPlus.json repo.json
           git config user.name "github-actions[bot]"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the Dalamud custom-repository file (repo.json) for a release.
 
-usage: VERSION=0.1.0.0 TAG=v0.1.0 REPO=owner/name python3 make_repo_json.py <plugin manifest .json> <out repo.json>
+usage: VERSION=0.1.0.0 TAG=v0.1.0 REPO=owner/name [TESTING=1] python3 make_repo_json.py <plugin manifest .json> <out repo.json>
 
 Players add https://raw.githubusercontent.com/<owner>/<name>/<branch>/repo.json under
 /xlsettings -> Experimental -> Custom Plugin Repositories, then install from /xlplugins.
@@ -36,6 +36,14 @@ entry = {
     "DownloadLinkUpdate": download,
     "LastUpdate": int(time.time()),
 }
+# Testing build: keep everything players already get, only point the testing fields at the new build.
+if os.environ.get("TESTING") and os.path.exists(out_path):
+    with open(out_path, encoding="utf-8") as f:
+        old = json.load(f)[0]
+    old["TestingAssemblyVersion"] = version
+    old["DownloadLinkTesting"] = download
+    old["LastUpdate"] = int(time.time())
+    entry = old
 if m.get("IconUrl"):
     entry["IconUrl"] = m["IconUrl"]
 
