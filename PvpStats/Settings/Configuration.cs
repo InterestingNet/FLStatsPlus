@@ -28,6 +28,8 @@ public class Configuration : IPluginConfiguration {
     public bool? AutoExportFLMatchHtml { get; set; }
     /// <summary>Save a PNG of the Frontline results scoreboard when it opens.</summary>
     public bool? ScoreboardScreenshotFL { get; set; }
+    /// <summary>Show a "Save Screenshot" button on the Frontline results window.</summary>
+    public bool? ScoreboardScreenshotButton { get; set; }
     /// <summary>Sort the scoreboard by Damage Dealt before taking it.</summary>
     public bool? ScoreboardScreenshotSort { get; set; }
     /// <summary>Only the scoreboard window instead of the whole game window.</summary>

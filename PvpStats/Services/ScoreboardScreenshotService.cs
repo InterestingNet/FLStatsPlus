@@ -1,3 +1,4 @@
+using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -5,6 +6,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace PvpStats.Services;
@@ -101,6 +103,46 @@ internal unsafe class ScoreboardScreenshotService : IDisposable {
         } catch(Exception e) {
             _plugin.Log.Error(e, "scoreboard screenshot failed");
             _step = Step.Idle;
+        }
+    }
+
+    /// <summary>True while a screenshot is being sorted/taken.</summary>
+    internal bool Busy => _step != Step.Idle;
+
+    /// <summary>
+    /// The "Save Screenshot" button that sits just above the results window's top-right corner while it is open.
+    /// Called every frame from the plugin's draw; does nothing unless the results window is on screen.
+    /// </summary>
+    internal void DrawButton() {
+        if(!(_plugin.Configuration.ScoreboardScreenshotButton ?? true)) return;
+        var addon = Window();
+        if(addon == null) return;
+        var root = addon->RootNode;
+        float scale = addon->Scale > 0 ? addon->Scale : 1f;
+        var vp = ImGui.GetMainViewport().Pos;
+        float left = vp.X + root->ScreenX, top = vp.Y + root->ScreenY, right = left + root->Width * scale, bottom = top + root->Height * scale;
+        string label = Busy ? "Saving..." : "Save Screenshot";
+        var pad = new Vector2(10, 5);
+        var size = ImGui.CalcTextSize(label) + pad * 2 + new Vector2(16, 16);
+        // above the window if there is room, otherwise just below it
+        var pos = top - size.Y - 2 >= vp.Y ? new Vector2(right - size.X, top - size.Y - 2) : new Vector2(right - size.X, bottom + 2);
+        ImGui.SetNextWindowPos(pos, ImGuiCond.Always);
+        ImGui.SetNextWindowBgAlpha(0f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, pad);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4f);
+        try {
+            if(ImGui.Begin("##flpScoreboardShot", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
+                | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove)) {
+                ImGui.BeginDisabled(Busy);
+                if(ImGui.Button(label)) ArmManual();
+                ImGui.EndDisabled();
+                if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                    ImGui.SetTooltip((_plugin.Configuration.ScoreboardScreenshotSort ?? true) ? "Sorts by Damage Dealt, then saves a PNG to your export folder" : "Saves a PNG of the scoreboard to your export folder");
+            }
+            ImGui.End();
+        } finally {
+            ImGui.PopStyleVar(3);
         }
     }
 

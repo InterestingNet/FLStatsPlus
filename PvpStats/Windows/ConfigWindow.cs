@@ -707,6 +707,11 @@ internal class ConfigWindow : Window {
             _plugin.Configuration.ScoreboardScreenshotFL = shotFL;
             _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
         }
+        bool shotBtn = _plugin.Configuration.ScoreboardScreenshotButton ?? true;
+        if(ImGui.Checkbox("Show a \"Save Screenshot\" button on the Frontline results window", ref shotBtn)) {
+            _plugin.Configuration.ScoreboardScreenshotButton = shotBtn;
+            _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
+        }
         ImGui.Indent();
         bool shotSort = _plugin.Configuration.ScoreboardScreenshotSort ?? true;
         if(ImGui.Checkbox("Sort by Damage Dealt first", ref shotSort)) {
@@ -718,7 +723,7 @@ internal class ConfigWindow : Window {
             _plugin.Configuration.ScoreboardScreenshotCrop = shotCrop;
             _plugin.DataQueue.QueueDataOperation(() => _plugin.Configuration.Save());
         }
-        ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png in the export folder. Take one any time with {BuildFlavor.CommandPrefix}shot while the results are open.");
+        ImGui.TextDisabled($"Saved as FL_scoreboard_<date>.png in the export folder. Or press the button on the results window, or type {BuildFlavor.CommandPrefix}shot while it is open.");
         ImGui.Unindent();
         bool enableCombatLogRW = _plugin.Configuration.EnableCombatLogRW ?? true;
         if(ImGui.Checkbox("Rival Wings Personal Combat Log (requires timeline tracking)", ref enableCombatLogRW)) {
